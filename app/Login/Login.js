@@ -1,10 +1,8 @@
 // NewLoginScreen.js
-import React, { useEffect, useLayoutEffect, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  SafeAreaView,
   View,
   TextInput,
-  ImageBackground,
   Text,
   TouchableOpacity,
   StyleSheet,
@@ -12,7 +10,8 @@ import {
   ScrollView,
   Dimensions,
   Image,
-  Modal,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import Icon from 'react-native-vector-icons/MaterialIcons';
 import { Svg, Path } from 'react-native-svg';
@@ -22,104 +21,155 @@ import AccountSelectorModal from './SelectUserMode';
 import ErrorPopupModal from '../PopUps/MessagePop';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { ismServices } from '../../services/ismServices';
+import BRAND from '../config';
 
 const { width } = Dimensions.get('window');
 
-const backgroundImage = { uri: 'https://images.unsplash.com/photo-1519501025264-65ba15a82390?q=80&w=2064&auto=format&fit=crop&ixlib=rb-4.0.3' };
-
+// ─── Wave Divider ────────────────────────────────────────────────────────────
 const Wave = () => (
   <View style={{ backgroundColor: 'transparent', height: 100 }}>
-    <Svg height="100%" width="100%" viewBox={`0 0 ${width} 100`} preserveAspectRatio="none">
-      <Path d={`M0,40 C${width * 0.3},120 ${width * 0.6},-20 ${width},60 L${width},100 L0,100 Z`} fill="white" />
+    <Svg
+      height="100%"
+      width="100%"
+      viewBox={`0 0 ${width} 100`}
+      preserveAspectRatio="none"
+    >
+      <Path
+        d={`M0,40 C${width * 0.3},120 ${width * 0.6},-20 ${width},60 L${width},100 L0,100 Z`}
+        fill="white"
+      />
     </Svg>
   </View>
 );
 
+// ─── Email validator ──────────────────────────────────────────────────────────
+const isValidEmail = (val) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(val.trim());
+
+// ─── Component ───────────────────────────────────────────────────────────────
 const NewLoginScreen = () => {
-  const [email, setEmail] = useState('');
-  const [password, setPassword] = useState('');
+  const [email, setEmail] = useState('sahilmulanioneplus@gmail.com');
+  const [password, setPassword] = useState('123456');
+  const [showPassword, setShowPassword] = useState(false);
+
   const navigation = useNavigation();
+
   const [modalVisible, setModalVisible] = useState(false);
   const [accounts, setAccounts] = useState([]);
-  
-  // Error popup states
+
   const [showError, setShowError] = useState(false);
   const [errorMessage, setErrorMessage] = useState('');
   const [errorTitle, setErrorTitle] = useState('Login Failed');
+
   const [isLoading, setIsLoading] = useState(false);
 
-const getUserDetails = async () => {
-  try {
-    // Fetch & store user details
-    // await ismServices.getUserDetails()
+  // ─── Auto-login: restore existing session ──────────────────────────────────
+  const getUserDetails = async () => {
+    try {
+      const userInfo = await AsyncStorage.getItem('userInfo');
+      if (!userInfo) return; // No session — stay on login screen
 
-    // ⚠️ Use the SAME key that was saved
-    const userInfo = await AsyncStorage.getItem("userInfo")
+      // Validate stored session has required fields before navigating
+      const parsed = JSON.parse(userInfo);
+      if (!parsed?.token && !parsed?.id) return; // Stale or invalid session
 
+      await ismServices.getUserDetails();
 
-    // if (userInfo) {
-    //   navigation.dispatch(
-    //     CommonActions.reset({
-    //       index: 0,
-    //       routes: [{ name: "MainApp" }],
-    //     })
-    //   )
-    // } 
-  } catch (error) {
-    console.error("Error getting user details:", error)
-  }
-}
+      const updatedUserInfo = await AsyncStorage.getItem('userInfo');
+      if (!updatedUserInfo) return;
 
-useEffect(() => {
-  getUserDetails()
-}, [])
+      const updatedParsed = JSON.parse(updatedUserInfo);
+      if (!updatedParsed?.token && !updatedParsed?.id) return;
 
+      // Valid session — navigate immediately, no artificial delay
+      navigation.dispatch(
+        CommonActions.reset({
+          index: 0,
+          routes: [{ name: 'MainApp' }],
+        })
+      );
+    } catch (error) {
+      // Session restore failed (expired token, network error, corrupted data)
+      // Clear potentially bad data so user gets a clean login
+      console.log('Session restore failed:', error);
+      await AsyncStorage.removeItem('userInfo').catch(() => {});
+    }
+  };
 
+  useEffect(() => {
+    getUserDetails();
+  }, []);
+
+  // ─── Login ─────────────────────────────────────────────────────────────────
   const handleLogin = async (userid) => {
     setIsLoading(true);
-    
+
     const payload = {
-      identity: email,
+      identity: email.trim(),
       password: password,
       tenant: 0,
       user_id: userid?.user_id || null,
     };
-    
+
     try {
       const response = await LoginSrv.login(payload);
+
+      // Guard: null/undefined body means server sent something unexpected
+      if (!response || !response.status) {
+        setErrorTitle('Server Error');
+        setErrorMessage('Received an unexpected response. Please try again.');
+        setShowError(true);
+        return;
+      }
+
       if (response.status === 'multipleLogin') {
+        // Multiple accounts found — let user pick one
         setAccounts(response.data);
         setModalVisible(true);
+
       } else if (response.status === 'error') {
-        // Show error popup
+        // Wrong password, invalid credentials, or any server-side rejection
         setErrorTitle('Login Failed');
-        setErrorMessage(response.message || 'Something went wrong. Please try again.');
+        setErrorMessage(
+          response.message || 'Incorrect email or password. Please try again.'
+        );
         setShowError(true);
+
       } else if (response.status === 'success') {
-        // Handle successful login
-        await AsyncStorage.setItem('userInfo',JSON.stringify(response.data))
-             navigation.dispatch(
-               CommonActions.reset({
-                 index: 0,
-                 routes: [{ name: 'MainApp' }],
-               })
-             );      }
+        await AsyncStorage.setItem('userInfo', JSON.stringify(response.data));
+        navigation.dispatch(
+          CommonActions.reset({
+            index: 0,
+            routes: [{ name: 'MainApp' }],
+          })
+        );
+
+      } else {
+        // Fallback: unknown status — never silently fail
+        console.warn('Unhandled login status:', response.status);
+        setErrorTitle('Login Failed');
+        setErrorMessage('Something went wrong. Please try again.');
+        setShowError(true);
+      }
+
     } catch (error) {
       console.error('Login failed:', error);
-      // Show generic error message
       setErrorTitle('Connection Error');
-      setErrorMessage('Unable to connect to server. Please check your internet connection and try again.');
+      setErrorMessage(
+        'Unable to connect to server. Please check your internet connection and try again.'
+      );
       setShowError(true);
     } finally {
       setIsLoading(false);
     }
   };
 
+  // ─── Account selector (multipleLogin flow) ─────────────────────────────────
   const handleAccountSelect = (selectedUserId) => {
     setModalVisible(false);
     handleLogin(selectedUserId);
   };
 
+  // ─── Validation ────────────────────────────────────────────────────────────
   const validateInputs = () => {
     if (!email.trim()) {
       setErrorTitle('Validation Error');
@@ -127,16 +177,21 @@ useEffect(() => {
       setShowError(true);
       return false;
     }
-    
+
+    if (!isValidEmail(email)) {
+      setErrorTitle('Validation Error');
+      setErrorMessage('Please enter a valid email address.');
+      setShowError(true);
+      return false;
+    }
+
     if (!password.trim()) {
       setErrorTitle('Validation Error');
       setErrorMessage('Please enter your password.');
       setShowError(true);
       return false;
     }
-    
- 
-    
+
     return true;
   };
 
@@ -146,23 +201,43 @@ useEffect(() => {
     }
   };
 
+  // ─── Render ────────────────────────────────────────────────────────────────
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" />
-      <ImageBackground source={backgroundImage} resizeMode="cover" style={styles.imageBackground}>
-        <ScrollView contentContainerStyle={styles.scrollViewContent}>
+    <View style={styles.safeArea}>
+      <StatusBar barStyle="light-content" backgroundColor={BRAND.PRIMARY_COLOR} />
+
+      {/* KeyboardAvoidingView wraps only the scrollable content */}
+      <KeyboardAvoidingView
+        style={styles.flex}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+      >
+        <ScrollView
+          contentContainerStyle={styles.scrollViewContent}
+          keyboardShouldPersistTaps="handled"
+        >
           <View style={styles.container}>
+
+            {/* ── Header ── */}
             <View style={styles.headerContainer}>
               <View style={styles.logoContainer}>
-                <Image source={{ uri: 'https://factech.co.in/fronts/images/Final_Logo_grey.png' }} style={styles.logo} resizeMode="contain" />
+                <Image
+                  source={BRAND.LOGO}
+                  style={styles.logo}
+                  resizeMode="contain"
+                />
               </View>
               <Text style={styles.welcomeMessage}>Welcome Back</Text>
-              <Text style={styles.subWelcomeMessage}>Please sign in to continue</Text>
+              <Text style={styles.subWelcomeMessage}>
+                Please sign in to continue
+              </Text>
             </View>
 
+            {/* ── Form ── */}
             <View style={styles.formContainer}>
               <Wave />
               <View style={styles.formInputsWrapper}>
+
+                {/* Email */}
                 <View style={styles.inputContainer}>
                   <View style={styles.icon}>
                     <Icon name="email" size={20} color="#9e9e9e" />
@@ -175,10 +250,12 @@ useEffect(() => {
                     value={email}
                     onChangeText={setEmail}
                     autoCapitalize="none"
+                    autoCorrect={false}
                     editable={!isLoading}
                   />
                 </View>
 
+                {/* Password */}
                 <View style={styles.inputContainer}>
                   <View style={styles.icon}>
                     <Icon name="lock" size={20} color="#9e9e9e" />
@@ -187,20 +264,45 @@ useEffect(() => {
                     style={styles.input}
                     placeholder="Password"
                     placeholderTextColor="#9e9e9e"
-                    secureTextEntry
+                    secureTextEntry={!showPassword}
                     value={password}
                     onChangeText={setPassword}
                     editable={!isLoading}
                   />
+                  {/* Show / hide password toggle */}
+                  <TouchableOpacity
+                    onPress={() => setShowPassword((prev) => !prev)}
+                    style={styles.eyeIcon}
+                    hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                  >
+                    <Icon
+                      name={showPassword ? 'visibility' : 'visibility-off'}
+                      size={20}
+                      color="#9e9e9e"
+                    />
+                  </TouchableOpacity>
                 </View>
 
-                <TouchableOpacity style={styles.forgotPasswordButton}>
+                {/* OTP Login */}
+                <TouchableOpacity
+                  style={styles.forgotPasswordButton}
+                  onPress={() => {
+                    // TODO: implement OTP login navigation
+                    setErrorTitle('Coming Soon');
+                    setErrorMessage('OTP login will be available soon.');
+                    setShowError(true);
+                  }}
+                >
                   <Text style={styles.forgotPasswordText}>OTP LOGIN</Text>
                 </TouchableOpacity>
 
-                <TouchableOpacity 
-                  onPress={handleLoginPress} 
-                  style={[styles.loginButton, isLoading && styles.loginButtonDisabled]}
+                {/* Sign In button */}
+                <TouchableOpacity
+                  onPress={handleLoginPress}
+                  style={[
+                    styles.loginButton,
+                    isLoading && styles.loginButtonDisabled,
+                  ]}
                   disabled={isLoading}
                 >
                   <Text style={styles.loginButtonText}>
@@ -208,79 +310,88 @@ useEffect(() => {
                   </Text>
                 </TouchableOpacity>
 
+                {/* Sign Up */}
                 <View style={styles.signUpContainer}>
                   <Text style={styles.signUpText}>Don't have an account? </Text>
-                  <TouchableOpacity>
+                  <TouchableOpacity
+                    onPress={() => {
+                      // TODO: implement Sign Up navigation
+                      setErrorTitle('Coming Soon');
+                      setErrorMessage('Sign up will be available soon.');
+                      setShowError(true);
+                    }}
+                  >
                     <Text style={styles.signUpLink}>Sign up</Text>
                   </TouchableOpacity>
                 </View>
+
               </View>
             </View>
           </View>
         </ScrollView>
+      </KeyboardAvoidingView>
 
-        {/* Account Selector Modal */}
-        <AccountSelectorModal
-          visible={modalVisible}
-          accounts={accounts}
-          onSelect={handleAccountSelect}
-          onClose={() => setModalVisible(false)}
-        />
+      {/* ── Modals ── */}
+      <AccountSelectorModal
+        visible={modalVisible}
+        accounts={accounts}
+        onSelect={handleAccountSelect}
+        onClose={() => setModalVisible(false)}
+      />
 
-        {/* Error Popup Modal */}
-        <ErrorPopupModal
-          visible={showError}
-          onClose={() => setShowError(false)}
-          title={errorTitle}
-          message={errorMessage}
-          type="error"
-          buttonText="Try Again"
-        />
-      </ImageBackground>
-    </SafeAreaView>
+      <ErrorPopupModal
+        visible={showError}
+        onClose={() => setShowError(false)}
+        title={errorTitle}
+        message={errorMessage}
+        type="error"
+        buttonText="OK"
+      />
+    </View>
   );
 };
 
+// ─── Styles ──────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+  },
+
   safeArea: {
     flex: 1,
-    backgroundColor: '#074B7C',
+    backgroundColor: BRAND.PRIMARY_COLOR,
   },
-  imageBackground: {
-    flex: 1,
-  },
+
   scrollViewContent: {
     flexGrow: 1,
-    justifyContent: 'flex-end',
   },
+
   container: {
     flex: 1,
     justifyContent: 'flex-end',
+    backgroundColor: BRAND.PRIMARY_COLOR,
   },
+
+  // ── Header ──
   headerContainer: {
     alignItems: 'center',
     justifyContent: 'center',
     paddingHorizontal: 20,
     paddingBottom: 40,
   },
+
   logoContainer: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 5,
-    marginBottom: 30,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 4,
-    },
-    shadowOpacity: 0.2,
-    shadowRadius: 8,
-    elevation: 8,
+    width: '60%',
+    alignSelf: 'center',
+    justifyContent: 'center',
   },
+
   logo: {
-    width: 120,
-    height: 30,
+    width: 300,
+    height: 60,
+    alignSelf: 'center',
   },
+
   welcomeMessage: {
     fontSize: 36,
     fontWeight: '700',
@@ -289,6 +400,7 @@ const styles = StyleSheet.create({
     marginBottom: 8,
     letterSpacing: -0.5,
   },
+
   subWelcomeMessage: {
     fontSize: 16,
     color: '#E8F4FD',
@@ -296,21 +408,17 @@ const styles = StyleSheet.create({
     opacity: 0.9,
     fontWeight: '400',
   },
-  headerTitle: {
-    fontSize: 40,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    textAlign: 'center',
-  },
-  formContainer: {
-    // This is now a wrapper for the wave and the form content
-  },
+
+  // ── Form ──
+  formContainer: {},
+
   formInputsWrapper: {
     backgroundColor: '#FFFFFF',
     paddingHorizontal: 25,
     paddingTop: 30,
     paddingBottom: 50,
   },
+
   inputContainer: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -320,26 +428,35 @@ const styles = StyleSheet.create({
     paddingHorizontal: 15,
     height: 60,
   },
+
   icon: {
     marginRight: 15,
   },
+
+  eyeIcon: {
+    paddingLeft: 10,
+  },
+
   input: {
     flex: 1,
     height: 60,
     fontSize: 16,
     color: '#000',
   },
+
   forgotPasswordButton: {
     alignSelf: 'flex-end',
     marginBottom: 25,
   },
+
   forgotPasswordText: {
     color: '#074B7C',
     fontSize: 14,
     fontWeight: '600',
   },
+
   loginButton: {
-    backgroundColor: '#1996D3',
+    backgroundColor: BRAND.COLORS.button,
     paddingVertical: 18,
     borderRadius: 12,
     alignItems: 'center',
@@ -347,34 +464,36 @@ const styles = StyleSheet.create({
     marginBottom: 25,
     height: 60,
     shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
+    shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.25,
     shadowRadius: 3.84,
     elevation: 5,
   },
+
   loginButtonDisabled: {
     backgroundColor: '#B0B0B0',
     elevation: 0,
     shadowOpacity: 0,
   },
+
   loginButtonText: {
     color: '#FFFFFF',
     fontWeight: 'bold',
     fontSize: 18,
   },
+
   signUpContainer: {
     flexDirection: 'row',
     justifyContent: 'center',
     alignItems: 'center',
     marginTop: 15,
   },
+
   signUpText: {
     fontSize: 14,
     color: '#9e9e9e',
   },
+
   signUpLink: {
     fontSize: 14,
     color: '#074B7C',

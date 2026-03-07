@@ -1,274 +1,293 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useState } from "react";
 import {
   View,
   Text,
   StyleSheet,
   TouchableOpacity,
   Image,
-  SafeAreaView,
-  Platform,
-} from 'react-native';
-import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
-import AsyncStorage from '@react-native-async-storage/async-storage';
-import {usePermissions}  from "../../Utils/ConetextApi"
-import { Common } from '../../services/Common';
-import { ismServices } from '../../services/ismServices';
+} from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import { LinearGradient } from "expo-linear-gradient";
+import AsyncStorage from "@react-native-async-storage/async-storage";
+import { usePermissions } from "../../Utils/ConetextApi";
+import { ismServices } from "../../services/ismServices";
+import { otherServices } from "../../services/otherServices";
+import BRAND from "../config";
+
+
 const ResidentProfile = () => {
-  const { nightMode } = usePermissions();
-  const [userInfo, setUserInfo] = useState({});
-  const [userDetails,setUserDetails]  = useState()
-  const [bill,setBill]  = useState()
+  const { nightMode, setFlatNo } = usePermissions();
+  const COLORS = BRAND.COLORS;
+
+  const [userDetails, setUserDetails] = useState({});
+  const [outstanding, setOutstanding] = useState([]);
+  const [loading, setLoading] = useState(true);
   const colors = {
-    background: nightMode ? 'rgba(9, 9, 10, 0.9)' : '#ffffff',
-    card: nightMode ? '#1e293b' : '#ffffff',
-    text: nightMode ? '#f1f5f9' : '#1e293b',
-    subText: nightMode ? '#cbd5e1' : '#64748B',
-    primary: '#0EA5E9',
-    highlight: '#1996D3',
-    online: '#10b981',
-    border: nightMode ? '#334155' : '#E2E8F0',
-    badgeBuilding: '#ff6b6b',
-    badgeUnit: '#4ecdc4',
-    badgeMember: '#45b7d1',
+    card: COLORS.card,
+    text: COLORS.text,
+    subText: COLORS.secondaryText,
+    primary: COLORS.primary,
+    primaryDark: COLORS.primaryDark,
+    online: COLORS.success,
+    border: COLORS.border,
+  };
+  const loadData = async () => {
+    try {
+      const storedUser = await AsyncStorage.getItem("userInfo");
+      if (!storedUser) return;
+
+      const detailsRes = await ismServices.getUserDetails();
+      setUserDetails(detailsRes || {});
+
+      // ✅ store flatNo globally
+      if (detailsRes?.flat_no) {
+        setFlatNo(detailsRes.flat_no);
+      }
+
+      const billRes = await otherServices.getOutStandings();
+      setOutstanding(billRes?.data || []);
+    } catch (err) {
+      console.log("Profile Load Error:", err);
+    } finally {
+      setLoading(false);
+    }
   };
 
-      const getUserInfo = async () => {
-      try {
-        const user = await AsyncStorage.getItem('userInfo');
-        if (user) {
-          const userInfoParsed = JSON.parse(user);
-          setUserInfo(userInfoParsed);
-        }
-
-        const details = await Common.getUserDetails();
-        if (details) {
-          setUserDetails(details);
-        }
-      } catch (error) {
-        console.error('Error fetching user info:', error);
-      }
-    };
-
-   const getMyBalance = async () => {
-      try {
-        const response = await ismServices.getMyBalance();
-        setBill(response.data)
-      } catch (error) {
-        console.error('Error fetching user info:', error);
-      }
-    };
-
-
-
-
-useEffect(() => {
-
-
-    getUserInfo();
-    getMyBalance();
+  useEffect(() => {
+    loadData();
   }, []);
 
+  if (loading) {
+    return (
+      <View style={[styles.safeArea, { backgroundColor: colors.background }]} />
+    );
+  }
 
-
-
+  const totalOutstanding = outstanding.reduce(
+    (sum, item) => sum + parseFloat(item?.data?.balance || '0'),
+    0
+  );
 
   return (
-    <SafeAreaView style={[styles.safeArea, { backgroundColor: colors.background }]}>
-      <View style={[styles.container, { backgroundColor: colors.background }]}>
-        {/* Profile Section */}
-        <View style={styles.profileSection}>
-          <LinearGradient
-            colors={['#1996D3', '#0EA5E9', '#0284C7']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 2, y: 2 }}
-            style={styles.profileGradient}
-          >
-            <Text style={styles.greeting}>Hi {userInfo?.name || 'Resident'}</Text>
+    <View style={[styles.safeArea, { backgroundColor: colors.background }]}>
+      <View style={styles.container}>
 
-            <View style={styles.profileRow}>
-              <View style={styles.profileImageContainer}>
-                {/* Layered card look */}
-                <View style={styles.layeredCards}>
-                  <View style={[styles.cardLayer, styles.cardLayer1, { backgroundColor: colors.badgeBuilding }]} />
-                  <View style={[styles.cardLayer, styles.cardLayer2, { backgroundColor: colors.badgeUnit }]} />
-                  <View style={[styles.cardLayer, styles.cardLayer3, { backgroundColor: colors.badgeMember }]} />
-                </View>
-                <Image
-                  source={
-                  { uri: userDetails?.image_src ? userDetails?.image_src :null}
-                  }
-                  style={styles.profileImage}
-                />
-                <View style={[styles.onlineIndicator, { backgroundColor: colors.online }]} />
+        {/* PROFILE CARD */}
+        <LinearGradient
+          colors={[colors.primaryDark, colors.primary]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.profileCard}
+        >
+          <Text style={styles.greeting} numberOfLines={1}>
+            Hi, {userDetails?.name || "Resident"}
+          </Text>
+
+          <View style={styles.profileRow}>
+            <View style={styles.avatarWrapper}>
+              <Image
+                source={{
+                  uri:
+                    userDetails?.image_src ||
+                    "https://i.pravatar.cc/150",
+                }}
+                style={styles.avatar}
+              />
+              <View
+                style={[styles.onlineDot, { backgroundColor: colors.online }]}
+              />
+            </View>
+
+            <View style={styles.profileDetails}>
+              <View style={styles.badge}>
+                <Ionicons name="business" size={12} color="#fff" />
+                <Text style={styles.badgeText} numberOfLines={1}>
+                  {userDetails?.tower || "N/A"}
+                </Text>
               </View>
 
-              <View style={styles.profileDetails}>
-                <View style={[styles.detailBadge, { backgroundColor: 'rgba(255,107,107,0.2)' }]}>
-                  <Ionicons name="business" size={12} color="#fff" />
-                  <Text style={styles.detailText}>{userDetails?.tower}</Text>
-                </View>
-                <View style={[styles.detailBadge, { backgroundColor: 'rgba(78,205,196,0.2)' }]}>
-                  <Ionicons name="home" size={12} color="#fff" />
-                  <Text style={styles.detailText}>{userDetails?.flat_no}</Text>
-                </View>
-                <View style={[styles.detailBadge, { backgroundColor: 'rgba(69,183,209,0.2)' }]}>
-                  <Ionicons name="calendar" size={12} color="#fff" />
-                  <Text style={styles.detailText}>{userDetails?.fc_name}</Text>
-                </View>
+              <View style={styles.badge}>
+                <Ionicons name="home" size={12} color="#fff" />
+                <Text style={styles.badgeText} numberOfLines={1}>
+                  {userDetails?.flat_no || "N/A"}
+                </Text>
+              </View>
+
+              <View style={styles.badge}>
+                <Ionicons name="calendar" size={12} color="#fff" />
+                <Text style={styles.badgeText} numberOfLines={1}>
+                  {userDetails?.fc_name || "N/A"}
+                </Text>
               </View>
             </View>
-          </LinearGradient>
-        </View>
-
-        {/* Rent Section */}
-        <View style={[styles.rentSection, { backgroundColor: colors.card, borderColor: colors.border }]}>
-          <View style={styles.rentContent}>
-            <Text style={[styles.rentLabel, { color: colors.subText }]}>Bill Type {bill?.bill_type}</Text>
-            <Text style={[styles.rentAmount, { color: colors.text }]}>₹{bill?.balance}</Text>
-
-            <TouchableOpacity style={[styles.payButton, { backgroundColor: colors.primary }]}>
-              <Text style={styles.payButtonText}>Pay Now</Text>
-            </TouchableOpacity>
           </View>
+        </LinearGradient>
+
+        {/* BILL CARD */}
+        <View
+          style={[
+            styles.billCard,
+            {
+              backgroundColor: colors.card,
+              borderColor: colors.border,
+            },
+          ]}
+        >
+          <View style={styles.billHeader}>
+            <Text
+              style={[styles.billLabel, { color: colors.subText }]}
+              numberOfLines={2}
+            >
+              Total Outstanding
+            </Text>
+          </View>
+
+          <Text
+            style={[styles.billAmount, { color: colors.text }]}
+            numberOfLines={1}
+            adjustsFontSizeToFit
+          >
+            ₹{totalOutstanding.toLocaleString("en-IN")}
+          </Text>
+
+          <TouchableOpacity
+            style={[styles.payButton, { backgroundColor: colors.primary }]}
+          >
+            <Text style={styles.payButtonText}>Pay Now</Text>
+            <Ionicons name="arrow-forward" size={16} color="#fff" />
+          </TouchableOpacity>
         </View>
+
       </View>
-    </SafeAreaView>
+    </View>
   );
 };
 
+export default ResidentProfile;
+
 const styles = StyleSheet.create({
   safeArea: {
-    height: Platform.OS === 'ios' ? 140 : 120,
+    flex: 1,
+    paddingHorizontal: 10,
+    paddingTop: 5,
+    paddingBottom: 15,
+    marginTop: 5,
+
   },
+
   container: {
-    flexDirection: 'row',
-    flex: 1,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    gap: 8,
+    flexDirection: "row",
+    gap: 12,
+    marginBottom: 50
+
   },
-  profileSection: {
+
+  profileCard: {
     flex: 2,
-    borderRadius: 12,
-    elevation: 10,
-    overflow: 'hidden',
-  },
-  profileGradient: {
-    flex: 1,
-    borderRadius: 12,
+    borderRadius: 20,
     padding: 12,
-    justifyContent: 'center',
+    elevation: 6,
+    overflow: "hidden",
   },
+
   greeting: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#ffffff',
-    marginBottom: 4,
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "700",
   },
+
   profileRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
+    flexDirection: "row",
+    marginTop: 10,
   },
-  profileImageContainer: {
-    marginRight: 12,
-    position: 'relative',
+
+  avatarWrapper: {
+    marginRight: 10,
   },
-  layeredCards: {
-    position: 'relative',
-    width: 52,
-    height: 52,
-  },
-  cardLayer: {
-    position: 'absolute',
-    width: 52,
-    height: 52,
-    borderRadius: 8,
-    elevation: 2,
-  },
-  cardLayer1: { top: 6, left: 6 },
-  cardLayer2: { top: 3, left: 3 },
-  cardLayer3: { top: 0, left: 0 },
-  profileImage: {
-    width: 48,
-    height: 48,
-    borderRadius: 8,
+
+  avatar: {
+    width: 70,
+    height: 70,
+    borderRadius: 14,
     borderWidth: 2,
-    borderColor: '#ffffff',
-    position: 'absolute',
-    top: 2,
-    left: 2,
-    zIndex: 10,
+    borderColor: "#fff",
   },
-  onlineIndicator: {
-    position: 'absolute',
+
+  onlineDot: {
+    position: "absolute",
     bottom: 0,
     right: 0,
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 2,
-    borderColor: '#fff',
-    zIndex: 11,
+    width: 14,
+    height: 14,
+    borderRadius: 7,
+    borderWidth: 2.5,
+    borderColor: "#fff",
   },
+
   profileDetails: {
     flex: 1,
-    justifyContent: 'center',
+    justifyContent: "center",
+    gap: 6,
   },
-  detailBadge: {
-    flexDirection: 'row',
-    alignItems: 'center',
+
+  badge: {
+    flexDirection: "row",
+    alignItems: "center",
+    backgroundColor: "rgba(255,255,255,0.25)",
     paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 12,
-    marginBottom: 4,
+    paddingVertical: 4,
+    borderRadius: 10,
   },
-  detailText: {
-    fontSize: 12,
-    color: '#ffffff',
+
+  badgeText: {
+    color: "#fff",
+    fontSize: 11.5,
+    fontWeight: "600",
     marginLeft: 6,
-    fontWeight: '500',
+    flexShrink: 1,
   },
-  rentSection: {
+
+  billCard: {
     flex: 1,
-    borderRadius: 12,
+    borderRadius: 18,
     borderWidth: 1,
-    justifyContent: 'center',
-    overflow: 'hidden',
+    overflow: "hidden",
+    justifyContent: "space-between",
   },
-  rentContent: {
-    alignItems: 'flex-start',
-    justifyContent: 'center',
-    flex: 1,
-    paddingLeft: 12,
-    paddingRight: 10,
-    paddingTop: 8,
+
+  billHeader: {
+    paddingTop: 12,
+    paddingHorizontal: 12,
   },
-  rentLabel: {
-    fontSize: 11,
-    fontWeight: '900',
-    marginBottom: 4,
-    marginTop: 8,
+
+  billLabel: {
+    fontSize: 10,
+    fontWeight: "700",
+    textTransform: "uppercase",
   },
-  rentAmount: {
-    fontSize: 20,
-    fontWeight: '800',
-    marginBottom: 12,
+
+  billAmount: {
+    fontSize: 18,
+    fontWeight: "800",
+    paddingHorizontal: 12,
+    marginTop: 6,
+    flexShrink: 1,
   },
+
   payButton: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    borderTopRightRadius: 20,
-    borderTopLeftRadius: 20,
-    width: '100%',
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    width: "100%",
+    padding: 12,
+    borderBottomLeftRadius: 18,
+    borderBottomRightRadius: 18,
   },
+
   payButtonText: {
-    color: '#ffffff',
-    fontSize: 11,
-    fontWeight: '700',
+    color: "#fff",
+    fontSize: 14,
+    fontWeight: "700",
+    marginRight: 6,
   },
 });
-
-export default ResidentProfile;

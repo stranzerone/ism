@@ -1,257 +1,233 @@
 // VisitorScreen.js
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo } from 'react';
 import {
   View,
-  Text,
   StyleSheet,
-  SafeAreaView,
-  StatusBar,
   Dimensions,
-  ScrollView,
   Animated,
   TouchableOpacity,
 } from 'react-native';
 import { usePermissions } from '../../Utils/ConetextApi';
-import VisitsPage from './VisitPage';
-import PassPage from './PassPage';
+import VisitRequest from './VisitRequest';
+import { useNavigation } from '@react-navigation/native';
+import AddPreVisitorModal from './components/AddPreVisitorModal';
+import SingleEntry from './SingleEntry';
 import { visitorServices } from '../../services/visitorServices';
-import { otherServices } from '../../services/otherServices';
+import { Ionicons } from '@expo/vector-icons';
+import SlidingTabs from '../components/SlidingTabs';
+import MyParkingPage from './singleMultiVisits/MyParkingPage';
+import BRAND from '../config'
 
-const { width } = Dimensions.get('window');
+const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
-// Define the tabs
-const TABS = ['Visits', 'Pass'];
-const TAB_WIDTH = (width - 40) / TABS.length;
-
-// Updated theme colors with your specified colors
-const THEME_COLORS = {
-  primaryAccent: '#1996D3',
-  darkText: '#074B7C',
-  inactiveText: '#6c757d',
-  lightBackground: '#f4f7f9',
-  componentBackground: '#ffffff',
-  borderColor: '#e0e0e0',
-  // Night mode colors
-  darkBackground: '#121212',
-  darkComponentBackground: '#1e1e1e',
-  darkBorderColor: '#333333',
-  darkTextColor: '#ffffff',
-  darkInactiveText: '#aaaaaa',
+const COLORS = {
+  primary: BRAND.COLORS.primary,
+  light: {
+    background: '#FFFFFF',
+    surface: '#F8F9FA',
+    textSecondary: '#6C757D',
+  },
+  dark: {
+    background: '#121212',
+    surface: '#1E1E1E',
+    textSecondary: '#9E9E9E',
+  },
 };
 
 const VisitorScreen = () => {
-  const [activeTab, setActiveTab] = useState(TABS[0]);
-  const [visitorData, setVisitorData] = useState(null);
-  const [passData, setPassData] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const slideAnim = useRef(new Animated.Value(0)).current;
-  const scrollViewRef = useRef(null);
-  const isScrolling = useRef(false);
+  const navigation = useNavigation();
   const { nightMode } = usePermissions();
+  const theme = nightMode ? COLORS.dark : COLORS.light;
 
-  // Dynamic theme based on night mode
-  const currentTheme = {
-    backgroundColor: nightMode ? THEME_COLORS.darkBackground : THEME_COLORS.lightBackground,
-    componentBackground: nightMode ? THEME_COLORS.darkComponentBackground : THEME_COLORS.componentBackground,
-    borderColor: nightMode ? THEME_COLORS.darkBorderColor : THEME_COLORS.borderColor,
-    textColor: nightMode ? THEME_COLORS.darkTextColor : THEME_COLORS.darkText,
-    inactiveTextColor: nightMode ? THEME_COLORS.darkInactiveText : THEME_COLORS.inactiveText,
-    tabsBackground: nightMode ? '#2a2a2a' : '#f0f0f0',
-  };
+  const [activeTabIndex, setActiveTabIndex] = useState(0);
+  const [visits, setVisits] = useState([]);
+  const [passes, setPasses] = useState([]);
+  const [parkingBookings, setParkingBookings] = useState([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [showPreApproveModal, setShowPreApproveModal] = useState(false);
 
+  const scrollViewRef = useRef(null);
+  const scrollX = useRef(new Animated.Value(0)).current;
+
+  // ✅ Dynamic Tabs
+  const TABS = useMemo(() => {
+    return [
+      'Visit Requests',
+      'Entry Passes',
+      ...(parkingBookings?.length > 0 ? ['Parking'] : []),
+    ];
+  }, [parkingBookings]);
+
+  // ✅ Clamp index if tabs change
   useEffect(() => {
-    const newIndex = TABS.indexOf(activeTab);
-    
-    Animated.spring(slideAnim, {
-      toValue: newIndex * TAB_WIDTH,
-      useNativeDriver: true,
-      tension: 100,
-      friction: 8,
-    }).start();
-
-    if (scrollViewRef.current && !isScrolling.current) {
-      scrollViewRef.current.scrollTo({
-        x: newIndex * width,
-        animated: true,
-      });
+    if (activeTabIndex > TABS.length - 1) {
+      setActiveTabIndex(TABS.length - 1);
     }
-  }, [activeTab]);
+  }, [TABS]);
 
+  // ✅ Load Data
   useEffect(() => {
-    getVisitors();
-    getPasses();
+    const loadData = async () => {
+      setIsLoading(true);
+
+      const [visitsRes, passesRes, parkingRes] = await Promise.all([
+        visitorServices.getMyVisitors(),
+        visitorServices.getMyPasses(),
+        visitorServices.getParkingBookings(),
+      ]);
+
+      setVisits(visitsRes.data || []);
+      setPasses(passesRes.data || []);
+      setParkingBookings(parkingRes.data || []);
+
+      setIsLoading(false);
+    };
+
+    loadData();
   }, []);
 
-  const getVisitors = async () => {
-    try {
-      setLoading(true);
-      const response = await visitorServices.getMyVisitors();
-      setVisitorData(response.data);
-    } catch (error) {
-      console.error('Error fetching visitors:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const getPasses = async () => {
-    try {
-      setLoading(true);
-      const response = await visitorServices.getMyPasses();
-      setPassData(response.data);
-    } catch (error) {
-      console.error('Error fetching visitors:', error);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  const onScroll = (event) => {
-    const scrollX = event.nativeEvent.contentOffset.x;
-    const progress = scrollX / width;
-    const sliderPosition = progress * TAB_WIDTH;
-    slideAnim.setValue(sliderPosition);
-  };
-
-  const onMomentumScrollEnd = (event) => {
-    const scrollX = event.nativeEvent.contentOffset.x;
-    const pageIndex = Math.round(scrollX / width);
-    
-    isScrolling.current = false;
-    
-    if (TABS[pageIndex] && TABS[pageIndex] !== activeTab) {
-      setActiveTab(TABS[pageIndex]);
-    }
-  };
-
-  const onScrollBeginDrag = () => {
-    isScrolling.current = true;
-  };
-
-  const renderContentPane = (tabName) => (
-    <View style={[styles.contentPane, { backgroundColor: currentTheme.backgroundColor }]}>
-      {tabName === 'Visits' ? (
-        <VisitsPage 
-          nightMode={nightMode} 
-          visitorData={visitorData}
-          loading={loading}
-          onRefresh={getVisitors}
+  const renderPage = (tabName) => {
+    if (tabName === 'Visit Requests') {
+      return (
+        <VisitRequest
+          nightMode={nightMode}
+          visitorData={visits}
+          loading={isLoading}
+          onRefresh={async () => {
+            const res = await visitorServices.getMyVisitors();
+            setVisits(res.data || []);
+          }}
         />
-      ) : (
-        <PassPage 
-          nightMode={nightMode} 
-          passData={passData} 
-          loading={loading} 
-          onRefresh={getPasses} 
-        />
-      )}
-    </View>
-  );
+      );
+    }
 
-  const styles = getStyles(currentTheme);
+    if (tabName === 'Entry Passes') {
+      return (
+        <SingleEntry
+          nightMode={nightMode}
+          passData={passes}
+          loading={isLoading}
+          onRefresh={async () => {
+            const res = await visitorServices.getMyPasses();
+            setPasses(res.data || []);
+          }}
+        />
+      );
+    }
+
+    return (
+      <MyParkingPage
+        nightMode={nightMode}
+        parkingBookings={parkingBookings}
+        loading={isLoading}
+        onRefresh={async () => {
+          const res = await visitorServices.getParkingBookings();
+          setParkingBookings(res.data || []);
+        }}
+      />
+    );
+  };
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: currentTheme.backgroundColor }]}>
-      <StatusBar 
-        barStyle={nightMode ? "light-content" : "dark-content"} 
-        backgroundColor={nightMode ? THEME_COLORS.darkBackground : THEME_COLORS.lightBackground} 
-      />
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+   
       
-      {/* Header with Sliding Tabs */}
-      <View style={[styles.header, { 
-        backgroundColor: currentTheme.componentBackground,
-        borderBottomColor: currentTheme.borderColor
-      }]}>
-        <View style={[styles.tabsContainer, { backgroundColor: currentTheme.tabsBackground }]}>
-          {TABS.map((tab) => (
-            <TouchableOpacity
-              key={tab}
-              style={styles.tabItem}
-              onPress={() => setActiveTab(tab)}
-            >
-              <Text style={[
-                styles.tabText, 
-                { color: currentTheme.inactiveTextColor },
-                activeTab === tab && [styles.activeTabText, { color: THEME_COLORS.primaryAccent }]
-              ]}>
-                {tab}
-              </Text>
-            </TouchableOpacity>
-          ))}
-          <Animated.View
-            style={[
-              styles.activeTabSlider,
-              {
-                width: TAB_WIDTH,
-                transform: [{ translateX: slideAnim }],
-                backgroundColor: THEME_COLORS.primaryAccent,
-              },
-            ]}
-          />
-        </View>
-      </View>
 
-      {/* Scrollable Content */}
-      <ScrollView
+      {/* ✅ Sliding Tabs */}
+      <SlidingTabs
+        tabs={TABS}
+        activeIndex={activeTabIndex}
+        onTabPress={(index) => {
+          setActiveTabIndex(index);
+          scrollViewRef.current?.scrollTo({
+            x: index * SCREEN_WIDTH,
+            animated: true,
+          });
+        }}
+        primaryColor={COLORS.primary}
+        inactiveColor={theme.textSecondary}
+        containerStyle={{
+          backgroundColor: theme.surface,
+        }}
+        scrollX={scrollX}
+      />
+
+      {/* ✅ Swipe Pages */}
+      <Animated.ScrollView
         ref={scrollViewRef}
         horizontal
         pagingEnabled
+        bounces={false}
+        overScrollMode="never"
         showsHorizontalScrollIndicator={false}
-        onScroll={onScroll}
-        onMomentumScrollEnd={onMomentumScrollEnd}
-        onScrollBeginDrag={onScrollBeginDrag}
         scrollEventThrottle={16}
-        style={styles.contentContainer}
+        onMomentumScrollEnd={(event) => {
+          const index = Math.round(
+            event.nativeEvent.contentOffset.x / SCREEN_WIDTH
+          );
+          setActiveTabIndex(index);
+        }}
+        onScroll={Animated.event(
+          [{ nativeEvent: { contentOffset: { x: scrollX } } }],
+          { useNativeDriver: false }
+        )}
       >
-        {renderContentPane('Visits')}
-        {renderContentPane('Pass')}
-      </ScrollView>
-    </SafeAreaView>
+        {TABS.map((tab) => (
+          <View key={tab} style={{ width: SCREEN_WIDTH }}>
+            {renderPage(tab)}
+          </View>
+        ))}
+      </Animated.ScrollView>
+
+      {/* ✅ Floating Button */}
+      <TouchableOpacity
+        style={[styles.fab, { backgroundColor: COLORS.primary }]}
+        onPress={() => setShowPreApproveModal(true)}
+        activeOpacity={0.8}
+      >
+        <Ionicons name="add" size={28} color="#FFFFFF" />
+      </TouchableOpacity>
+
+      <AddPreVisitorModal
+        visible={showPreApproveModal}
+        nightMode={nightMode}
+        onClose={() => setShowPreApproveModal(false)}
+        onDelivery={() => {
+          setShowPreApproveModal(false);
+          setTimeout(() => navigation.navigate('AddVisitor', { type: 'delivery' }), 200);
+        }}
+        onGuest={() => {
+          setShowPreApproveModal(false);
+          setTimeout(() => navigation.navigate('AddVisitor', { type: 'guest' }), 200);
+        }}
+        onCab={() => {
+          setShowPreApproveModal(false);
+          setTimeout(() => navigation.navigate('AddVisitor', { type: 'cab' }), 200);
+        }}
+        onOthers={() => {
+          setShowPreApproveModal(false);
+          setTimeout(() => navigation.navigate('AddVisitor', { type: 'others' }), 200);
+        }}
+      />
+    </View>
   );
 };
 
-const getStyles = (currentTheme) => StyleSheet.create({
+export default VisitorScreen;
+
+const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  header: {
-    paddingHorizontal: 16,  // Reduced from 20
-    paddingVertical: 8,      // Reduced from 16
-    borderBottomWidth: 1,
-  },
-  tabsContainer: {
-    flexDirection: 'row',
-    position: 'relative',
-    borderRadius: 8,         // Reduced from 12
-    padding: 2,              // Reduced from 4
-  },
-  tabItem: {
-    flex: 1,
-    paddingVertical: 8,      // Reduced from 12
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tabText: {
-    fontSize: 14,            // Reduced from 16
-    fontWeight: '600',
-  },
-  activeTabText: {
-    fontWeight: '700',
-  },
-  activeTabSlider: {
-    height: 3,               // Reduced from 4
-    borderRadius: 1.5,       // Reduced from 2
+  fab: {
     position: 'absolute',
-    bottom: 1,               // Reduced from 2
-    left: 2,                 // Adjusted to match new padding
-  },
-  contentContainer: {
-    flex: 1,
-  },
-  contentPane: {
-    width: width,
-    flex: 1,
+    bottom: 100,
+    right: 24,
+    width: 60,
+    height: 60,
+    borderRadius: 30,
+    justifyContent: 'center',
+    alignItems: 'center',
+    elevation: 6,
   },
 });
-
-export default VisitorScreen;
