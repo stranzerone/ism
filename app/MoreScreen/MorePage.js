@@ -1,336 +1,524 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   View,
   Text,
-  TouchableOpacity,
   StyleSheet,
-  SafeAreaView,
-  StatusBar,
-  ScrollView,
+  TouchableOpacity,
   Image,
-  LayoutAnimation,
-  Platform,
-  UIManager,
+  Alert,
+  ActivityIndicator,
+  ScrollView,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { usePermissions } from '../../Utils/ConetextApi';
-import {useNavigation} from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-// Enable LayoutAnimation for Android
-if (Platform.OS === 'android' && UIManager.setLayoutAnimationEnabledExperimental) {
-  UIManager.setLayoutAnimationEnabledExperimental(true);
-}
+import { usePermissions } from '../../Utils/ConetextApi';
+import { useNavigation } from '@react-navigation/native';
+import AccountSelectorModal from '../Login/SelectUserMode';
+import { LoginSrv } from '../../services/LoginSrv';
+import { CommonActions } from '@react-navigation/native';
+import { Modal } from 'react-native';
+import { TextInput } from 'react-native';
+import { ismServices } from '../../services/ismServices';
 
-// --- Reusable Accordion Item Component ---
-const AccordionItem = ({ icon, title, nightMode }) => (
-  <TouchableOpacity style={[styles.listItem, nightMode && styles.listItemDark]}>
-    <Ionicons name={icon} size={22} color={nightMode ? '#90CAF9' : '#1976D2'} />
-    <Text style={[styles.listItemTitle, nightMode && styles.textLight]}>{title}</Text>
-    <Ionicons
-      name="chevron-forward-outline"
-      size={20}
-      color={nightMode ? '#AAAAAA' : '#999'}
-    />
-  </TouchableOpacity>
-);
-
-// --- Main ProfileScreen Component ---
 const ProfileScreen = () => {
   const { nightMode, setNightMode } = usePermissions();
+  const [userProfile, setUserProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
 
-  const [infoExpanded, setInfoExpanded] = useState(true);
-  const [knowledgeExpanded, setKnowledgeExpanded] = useState(false);
-  const [settingsExpanded, setSettingsExpanded] = useState(false);
-const navigation = useNavigation();
-  const toggleAccordion = (setter) => {
-    LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
-    setter(prev => !prev);
+  // Dropdown States
+  const [unitOpen, setUnitOpen] = useState(true); // 👈 Open by default
+  const [meterOpen, setMeterOpen] = useState(false);
+  const [vehicleOpen, setVehicleOpen] = useState(false);
+  const [accounts, setAccounts] = useState([]);
+  const [modalVisible, setModalVisible] = useState(false);
+
+  const [passwordModal, setPasswordModal] = useState(false);
+  const [selectedUserId, setSelectedUserId] = useState(null);
+  const [password, setPassword] = useState('');
+  const [isSwitching, setIsSwitching] = useState(false);
+
+  const navigation = useNavigation();
+
+  const theme = {
+    background: nightMode ? '#111827' : '#FFFFFF',
+    textMain: nightMode ? '#F9FAFB' : '#111827',
+    textSub: nightMode ? '#9CA3AF' : '#6B7280',
+    divider: nightMode ? '#374151' : '#E5E7EB',
+    cardBg: nightMode ? '#1F2937' : '#F9FAFB',
+    danger: '#EF4444',
+    primary: '#3B82F6',
   };
 
+  useEffect(() => {
+    loadUserProfile();
+  }, []);
 
-const handleLogout = async () => {
-  try {
-    await AsyncStorage.removeItem('userInfo');
-        await AsyncStorage.removeItem('userDetails');
+  const loadUserProfile = async () => {
+    try {
+      setLoading(true);
 
+      const storedUser = await AsyncStorage.getItem('userInfo');
 
-    navigation.reset({
-      index: 0,
-      routes: [{ name: 'Login' }], // Make sure 'Login' matches your route name
-    });
-  } catch (error) {
-    console.error('Error during logout:', error);
+      if (!storedUser) {
+        console.log("No user found");
+        setUserProfile(null);
+        return;
+      }
+
+      // ✅ Always fetch fresh user details from API
+      const detailsRes = await ismServices.getUserDetails();
+
+      setUserProfile(detailsRes);
+
+      // Optional: store it
+      await AsyncStorage.setItem(
+        'userDetails',
+        JSON.stringify(detailsRes)
+      );
+
+    } catch (error) {
+      console.error('Error loading profile:', error);
+    } finally {
+      setLoading(false);
+    }
+  };
+  const handleLogout = () => {
+    Alert.alert('Logout', 'Are you sure you want to logout?', [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Logout',
+        style: 'destructive',
+        onPress: async () => {
+          try {
+            // Remove only auth related data
+            await AsyncStorage.multiRemove([
+              'userInfo',
+              'accessToken',
+              'refreshToken'
+            ]);
+
+            navigation.reset({
+              index: 0,
+              routes: [{ name: 'Login' }],
+            });
+
+          } catch (error) {
+            console.log('Logout error:', error);
+          }
+        },
+      },
+    ]);
+  };
+
+  const handleSwitchAccount = async () => {
+    try {
+      setIsSwitching(true); // 🔥 start loader
+
+      const userInfo = await AsyncStorage.getItem('userInfo');
+      if (!userInfo) return;
+
+      const parsedUser = JSON.parse(userInfo);
+
+      const payload = {
+        identity: parsedUser.email,
+        password: '',
+        tenant: 0,
+        user_id: null,
+      };
+
+      const response = await LoginSrv.login(payload);
+
+      if (response.status === 'multipleLogin') {
+
+        const currentUser = parsedUser;
+
+        const filteredAccounts = response.data.filter(
+          acc => acc.user_id !== currentUser.user_id
+        );
+
+        if (filteredAccounts.length === 0) {
+          Alert.alert('No Other Accounts Available');
+          return;
+        }
+
+        setAccounts(filteredAccounts);
+        setModalVisible(true);
+      }
+
+    } catch (error) {
+      console.log('Switch error:', error);
+    } finally {
+      setIsSwitching(false); // 🔥 stop loader
+    }
+  };
+
+  const handleAccountSelect = (selectedUser) => {
+    setModalVisible(false);
+    setSelectedUserId(selectedUser.user_id);
+    setPassword('');
+    setPasswordModal(true);
+  };
+
+  const confirmSwitchLogin = async () => {
+    if (!password.trim()) {
+      Alert.alert('Enter Password');
+      return;
+    }
+
+    try {
+      setIsSwitching(true);
+
+      const userInfo = await AsyncStorage.getItem('userInfo');
+      const parsedUser = JSON.parse(userInfo);
+
+      const payload = {
+        identity: parsedUser.email,
+        password: password,
+        tenant: 0,
+        user_id: selectedUserId,
+      };
+
+      const response = await LoginSrv.login(payload);
+
+      if (response.status === 'success') {
+        await AsyncStorage.setItem(
+          'userInfo',
+          JSON.stringify(response.data)
+        );
+
+        setPasswordModal(false);
+
+        navigation.dispatch(
+          CommonActions.reset({
+            index: 0,
+            routes: [{ name: 'MainApp' }],
+          })
+        );
+      } else {
+        Alert.alert('Wrong Password');
+      }
+
+    } catch (error) {
+      console.log('Final switch error:', error);
+    } finally {
+      setIsSwitching(false);
+    }
+  };
+
+  const getAvatarUri = () => {
+    if (userProfile?.image_src) return { uri: userProfile.image_src };
+    const name = encodeURIComponent(userProfile?.name || 'User');
+    return {
+      uri: `https://ui-avatars.com/api/?name=${name}&background=3B82F6&color=fff&size=200`,
+    };
+  };
+
+  const InfoRow = ({ label, value }) => (
+    <View style={[styles.infoRow, { borderBottomColor: theme.divider }]}>
+      <Text style={[styles.infoLabel, { color: theme.textSub }]}>
+        {label}
+      </Text>
+      <Text style={[styles.infoValue, { color: theme.textMain }]}>
+        {value || 'N/A'}
+      </Text>
+    </View>
+  );
+
+  if (loading) {
+    return (
+      <View style={[styles.container, { backgroundColor: theme.background, justifyContent: 'center' }]}>
+        <ActivityIndicator size="large" color={theme.primary} />
+      </View>
+    );
   }
-};
 
+  if (!userProfile) return null;
 
   return (
-    <SafeAreaView style={[styles.container, nightMode && styles.containerDark]}>
-      <StatusBar
-        barStyle={nightMode ? 'light-content' : 'dark-content'}
-        backgroundColor={nightMode ? '#121212' : '#FFFFFF'}
-      />
+    <View style={[styles.container, { backgroundColor: theme.background }]}>
+      <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 120 }}>
 
-      {/* Header */}
-      <View style={[styles.header, nightMode && styles.headerDark]}>
-        <TouchableOpacity>
-          <Ionicons name="arrow-back" size={26} color={nightMode ? '#fff' : '#333'} />
-        </TouchableOpacity>
-        <Text style={[styles.headerTitle, nightMode && styles.textLight]}>My Profile</Text>
-        <TouchableOpacity onPress={() => setNightMode(prev => !prev)}>
-          <Ionicons name={nightMode ? 'sunny-outline' : 'moon-outline'} size={24} color="#1976D2" />
-        </TouchableOpacity>
-      </View>
-
-      <ScrollView showsVerticalScrollIndicator={false}>
-
-        {/* Profile Card */}
-        <View style={[styles.card, nightMode && styles.cardDark, styles.profileCard]}>
-          <Image
-            source={{ uri: 'https://randomuser.me/api/portraits/men/32.jpg' }}
-            style={styles.avatar}
-          />
-          <Text style={[styles.userName, nightMode && styles.textLight]}>John Smith</Text>
-          <Text style={[styles.userId, nightMode && styles.textMuted]}>User ID: RES8C019</Text>
-          <View style={styles.userLocation}>
-            <Ionicons name="location-sharp" size={14} color="#888" />
-            <Text style={[styles.locationText, nightMode && styles.textMuted]}>
-              Tower A - Unit 304
+        {/* PROFILE HEADER */}
+        <View style={[styles.profileCard, { backgroundColor: theme.cardBg }]}>
+          <Image source={getAvatarUri()} style={styles.avatar} />
+          <View style={{ marginLeft: 14, flex: 1 }}>
+            <Text style={[styles.userName, { color: theme.textMain }]}>
+              {userProfile.name}
+            </Text>
+            <Text style={[styles.userSub, { color: theme.textSub }]}>
+              {userProfile.phone_no}
+            </Text>
+            <Text style={[styles.userSub, { color: theme.textSub }]}>
+              {userProfile.email}
             </Text>
           </View>
         </View>
 
-        {/* Profile Information */}
-        <View style={[styles.card, nightMode && styles.cardDark]}>
-          <TouchableOpacity style={styles.accordionHeader} onPress={() => toggleAccordion(setInfoExpanded)}>
-            <Text style={[styles.accordionTitle, nightMode && styles.textLight]}>
-              Profile Information
+        {/* UNIT DETAILS (OPEN BY DEFAULT) */}
+        <View style={[styles.card, { backgroundColor: theme.cardBg }]}>
+          <TouchableOpacity
+            style={styles.dropdownHeader}
+            onPress={() => setUnitOpen(prev => !prev)}
+          >
+            <Text style={[styles.sectionTitle, { color: theme.textMain }]}>
+              Unit Details
             </Text>
-            <Ionicons name={infoExpanded ? 'chevron-up' : 'chevron-down'} size={22} color="#1976D2" />
+            <Ionicons
+              name={unitOpen ? 'chevron-up-outline' : 'chevron-down-outline'}
+              size={20}
+              color={theme.textSub}
+            />
           </TouchableOpacity>
-          {infoExpanded && (
-            <View>
-              <AccordionItem icon="person-outline" title="Personal Details" nightMode={nightMode} />
-              <AccordionItem icon="location-outline" title="Address" nightMode={nightMode} />
-              <AccordionItem icon="shield-outline" title="Emergency Info" nightMode={nightMode} />
-              <AccordionItem icon="business-outline" title="Unit Details" nightMode={nightMode} />
-              <AccordionItem icon="card-outline" title="Payment Methods" nightMode={nightMode} />
-              <AccordionItem icon="document-attach-outline" title="Documents" nightMode={nightMode} />
+
+          {unitOpen && (
+            <View style={styles.dropdownContent}>
+              <InfoRow label="Tower" value={userProfile.tower} />
+              <InfoRow label="Flat No" value={userProfile.flat_no} />
+              <InfoRow label="Area (Sq Ft)" value={userProfile.size_sf} />
+              <InfoRow label="Category" value={userProfile.fc_name} />
             </View>
           )}
         </View>
 
-        {/* Knowledge Centre */}
-        <View style={[styles.card, nightMode && styles.cardDark]}>
-          <TouchableOpacity style={styles.accordionHeader} onPress={() => toggleAccordion(setKnowledgeExpanded)}>
-            <Text style={[styles.accordionTitle, nightMode && styles.textLight]}>
-              Knowledge Centre
+        {/* METER DETAILS */}
+        <View style={[styles.card, { backgroundColor: theme.cardBg }]}>
+          <TouchableOpacity
+            style={styles.dropdownHeader}
+            onPress={() => setMeterOpen(prev => !prev)}
+          >
+            <Text style={[styles.sectionTitle, { color: theme.textMain }]}>
+              Meter Details
             </Text>
-            <Ionicons name={knowledgeExpanded ? 'chevron-up' : 'chevron-down'} size={22} color="#1976D2" />
+            <Ionicons
+              name={meterOpen ? 'chevron-up-outline' : 'chevron-down-outline'}
+              size={20}
+              color={theme.textSub}
+            />
           </TouchableOpacity>
-          {knowledgeExpanded && (
-            <View>
-              <AccordionItem icon="book-outline" title="Community Rules" nightMode={nightMode} />
-              <AccordionItem icon="help-circle-outline" title="FAQs" nightMode={nightMode} />
+
+          {meterOpen && (
+            <View style={styles.dropdownContent}>
+              <InfoRow label="Grid Meter No" value={userProfile.grid_meter_no} />
+              <InfoRow label="DG Meter No" value={userProfile.dg_meter_no} />
+              <InfoRow label="Gas Meter No" value={userProfile.gas_meter_no} />
             </View>
           )}
         </View>
 
-        {/* App Settings */}
-        <View style={[styles.card, nightMode && styles.cardDark]}>
-          <TouchableOpacity style={styles.accordionHeader} onPress={() => toggleAccordion(setSettingsExpanded)}>
-            <Text style={[styles.accordionTitle, nightMode && styles.textLight]}>
-              App Settings
+        {/* MY VEHICLES */}
+        <View style={[styles.card, { backgroundColor: theme.cardBg }]}>
+          <TouchableOpacity
+            style={styles.dropdownHeader}
+            onPress={() => setVehicleOpen(prev => !prev)}
+          >
+            <Text style={[styles.sectionTitle, { color: theme.textMain }]}>
+              My Vehicles
             </Text>
-            <Ionicons name={settingsExpanded ? 'chevron-up' : 'chevron-down'} size={22} color="#1976D2" />
+            <Ionicons
+              name={vehicleOpen ? 'chevron-up-outline' : 'chevron-down-outline'}
+              size={20}
+              color={theme.textSub}
+            />
           </TouchableOpacity>
-          {settingsExpanded && (
-            <View>
-              <AccordionItem icon="notifications-outline" title="Notifications" nightMode={nightMode} />
-              <AccordionItem icon="lock-closed-outline" title="Privacy" nightMode={nightMode} />
-              <AccordionItem icon="color-palette-outline" title="Theme" nightMode={nightMode} />
-              <TouchableOpacity
-                style={styles.toggleItem}
-                onPress={() => setNightMode(prev => !prev)}
-              >
-                <Ionicons name={nightMode ? 'moon' : 'sunny'} size={20} color="#1976D2" />
-                <Text style={[styles.listItemTitle, { color: '#1976D2' }]}>
-                  {nightMode ? 'Switch to Light Mode' : 'Switch to Night Mode'}
-                </Text>
-              </TouchableOpacity>
+
+          {vehicleOpen && (
+            <View style={styles.dropdownContent}>
+              <InfoRow label="Primary Vehicle" value={userProfile.vehicle_no} />
+              <InfoRow label="Alternate Vehicle" value={userProfile.alt_vehicle_no} />
             </View>
           )}
         </View>
 
-        {/* Support Card */}
-        <View style={[styles.card, nightMode && styles.cardDark, styles.supportCard]}>
-          <View style={styles.supportTextContainer}>
-            <Ionicons name="help-buoy-outline" size={24} color="#1976D2" />
-            <View style={{ marginLeft: 12 }}>
-              <Text style={[styles.accordionTitle, nightMode && styles.textLight]}>Need Help?</Text>
-              <Text style={[styles.supportSubtitle, nightMode && styles.textMuted]}>
-                We're here to assist you!
-              </Text>
-            </View>
-          </View>
-          <TouchableOpacity>
-            <Ionicons name="arrow-forward-circle" size={28} color="#1976D2" />
-          </TouchableOpacity>
-        </View>
+        {/* SETTINGS */}
+        <View style={[styles.card, { backgroundColor: theme.cardBg }]}>
+          <Text style={[styles.sectionTitle, { color: theme.textMain }]}>
+            Settings
+          </Text>
 
-        {/* Logout */}
-        <View style={[styles.card, styles.logoutCard]}>
-          <TouchableOpacity onPress={handleLogout} style={styles.logoutButton}>
-            <Ionicons name="log-out-outline" size={22} color="#D32F2F" />
-            <Text style={styles.logoutText}>Logout</Text>
+          <TouchableOpacity
+            style={styles.actionRow}
+            onPress={() => setNightMode(prev => !prev)}
+          >
+            <Ionicons
+              name={nightMode ? 'sunny-outline' : 'moon-outline'}
+              size={20}
+              color={theme.textMain}
+            />
+            <Text style={[styles.actionText, { color: theme.textMain }]}>
+              {nightMode ? 'Light Mode' : 'Dark Mode'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionRow}
+            onPress={handleSwitchAccount}
+            disabled={isSwitching}
+          >
+            {isSwitching ? (
+              <ActivityIndicator size="small" color={theme.primary} />
+            ) : (
+              <Ionicons name="swap-horizontal-outline" size={20} color={theme.textMain} />
+            )}
+
+            <Text style={[styles.actionText, { color: theme.textMain }]}>
+              {isSwitching ? 'Loading Accounts...' : 'Switch Account'}
+            </Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.actionRow}
+            onPress={handleLogout}
+          >
+            <Ionicons name="log-out-outline" size={20} color={theme.danger} />
+            <Text style={[styles.actionText, { color: theme.danger }]}>
+              Logout
+            </Text>
           </TouchableOpacity>
         </View>
 
       </ScrollView>
-    </SafeAreaView>
+      <AccountSelectorModal
+        visible={modalVisible}
+        accounts={accounts}
+        onSelect={handleAccountSelect}
+        onClose={() => setModalVisible(false)}
+      />
+
+      <Modal visible={passwordModal} transparent animationType="fade">
+        <View style={{
+          flex: 1,
+          backgroundColor: 'rgba(0,0,0,0.5)',
+          justifyContent: 'center',
+          alignItems: 'center'
+        }}>
+          <View style={{
+            backgroundColor: '#fff',
+            width: '85%',
+            padding: 20,
+            borderRadius: 16
+          }}>
+            <Text style={{ fontWeight: 'bold', marginBottom: 10 }}>
+              Enter Password
+            </Text>
+
+            <TextInput
+              placeholder="Password"
+              secureTextEntry
+              value={password}
+              onChangeText={setPassword}
+              style={{
+                borderWidth: 1,
+                borderColor: '#ccc',
+                borderRadius: 10,
+                padding: 12,
+                marginBottom: 15
+              }}
+            />
+
+            <TouchableOpacity
+              style={{
+                backgroundColor: '#3B82F6',
+                padding: 14,
+                borderRadius: 10,
+                alignItems: 'center'
+              }}
+              onPress={confirmSwitchLogin}
+            >
+              <Text style={{ color: '#fff' }}>
+                {isSwitching ? 'Switching...' : 'Confirm'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={{ marginTop: 10, alignItems: 'center' }}
+              onPress={() => setPasswordModal(false)}
+            >
+              <Text style={{ color: 'red' }}>Cancel</Text>
+            </TouchableOpacity>
+
+          </View>
+        </View>
+      </Modal>
+    </View>
   );
 };
 
+export default ProfileScreen;
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingBottom:70,
-    backgroundColor: '#F3F4F6',
-  },
-  containerDark: {
-    backgroundColor: '#121212',
-  },
-  header: {
-    flexDirection: 'row',
-    padding: 20,
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-  },
-  headerDark: {
-    backgroundColor: '#1E1E1E',
-  },
-  headerTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#222',
-  },
-  card: {
-    backgroundColor: '#fff',
-    borderRadius: 15,
-    marginHorizontal: 16,
-    marginTop: 16,
-    padding: 18,
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    elevation: 3,
-  },
-  cardDark: {
-    backgroundColor: '#1E1E1E',
-  },
+  container: { flex: 1 },
+
   profileCard: {
+    flexDirection: 'row',
     alignItems: 'center',
-    paddingVertical: 30,
+    padding: 18,
+    borderRadius: 18,
+    marginBottom: 16,
   },
+
   avatar: {
-    width: 80,
-    height: 80,
-    borderRadius: 40,
-    borderWidth: 2,
-    borderColor: '#1976D2',
+    width: 70,
+    height: 70,
+    borderRadius: 35,
   },
+
   userName: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    marginTop: 12,
-    color: '#222',
+    fontSize: 18,
+    fontWeight: '700',
   },
-  userId: {
-    fontSize: 14,
-    marginTop: 4,
-    color: '#777',
-  },
-  textLight: {
-    color: '#f5f5f5',
-  },
-  textMuted: {
-    color: '#888',
-  },
-  userLocation: {
-    flexDirection: 'row',
-    alignItems: 'center',
+
+  userSub: {
+    fontSize: 13,
     marginTop: 4,
   },
-  locationText: {
-    fontSize: 14,
-    marginLeft: 4,
+
+  card: {
+    borderRadius: 18,
+    padding: 18,
+    marginBottom: 16,
+    elevation: 0.2,
   },
-  accordionHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    paddingVertical: 8,
-    alignItems: 'center',
-  },
-  accordionTitle: {
+
+  sectionTitle: {
     fontSize: 16,
-    fontWeight: '600',
-    color: '#333',
+    fontWeight: '700',
   },
-  listItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 14,
-    borderTopWidth: 1,
-    borderTopColor: '#EDEDED',
-  },
-  listItemDark: {
-    borderTopColor: '#333',
-  },
-  listItemTitle: {
-    flex: 1,
-    fontSize: 15,
-    marginLeft: 12,
-    color: '#444',
-  },
-  toggleItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 14,
-  },
-  supportCard: {
+
+  infoRow: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  supportTextContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  supportSubtitle: {
-    color: '#666',
-    fontSize: 12,
-    marginTop: 2,
-  },
-  logoutCard: {
-    backgroundColor: '#FFF5F5',
-    borderColor: '#FFD6D6',
-    borderWidth: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  logoutButton: {
-    flexDirection: 'row',
-    alignItems: 'center',
     paddingVertical: 10,
+    borderBottomWidth: 0.5,
   },
-  logoutText: {
+
+  infoLabel: {
+    fontSize: 14,
+  },
+
+  infoValue: {
+    fontSize: 14,
+    fontWeight: '500',
+  },
+
+  dropdownHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  dropdownContent: {
+    marginTop: 10,
+  },
+
+  actionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingVertical: 14,
+  },
+
+  actionText: {
+    fontSize: 15,
     marginLeft: 10,
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#D32F2F',
   },
 });
-
-
-export default ProfileScreen;

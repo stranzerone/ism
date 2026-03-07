@@ -1,297 +1,326 @@
+// ServiceRequestDetailCard.js
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
-import { MaterialIcons, Ionicons, FontAwesome5, AntDesign, Feather } from '@expo/vector-icons';
+import { View, Text, StyleSheet, TouchableOpacity} from 'react-native';
+import { MaterialIcons, Ionicons, FontAwesome5 } from '@expo/vector-icons';
 import { usePermissions } from '../../Utils/ConetextApi';
 
-// --- YOUR THEME COLORS ---
-const THEME_COLORS = {
-  primaryAccent: '#1996D3',
-  darkText: '#074B7C',
-  inactiveText: '#6c757d',
-  cardBackground: '#ffffff',
-  borderColor: '#e9ecef',
-  successColor: '#28a745',
-  lightGray: '#f8f9fa',
-  // Night mode colors
-  darkBackground: '#121212',
-  darkCardBackground: '#1e1e1e',
-  darkBorderColor: '#333333',
-  darkTextColor: '#ffffff',
-  darkInactiveText: '#aaaaaa',
-  darkLightGray: '#2a2a2a',
+
+// ─── Theme configuration ──────────────────────────────────────────────────────
+const COLORS = {
+  primary:  '#1996D3',
+  success:  '#28A745',
+  warning:  '#FFC107',
+  info:     '#0052CC',
+  light: {
+    background:    '#FFFFFF',
+    surface:       '#ffffff',
+    text:          '#212529',
+    textSecondary: '#6C757D',
+    border:        '#DEE2E6',
+    description:   '#495057',
+  },
+  dark: {
+    background:    '#1E1E1E',
+    surface:       '#2A2A2A',
+    text:          '#FFFFFF',
+    textSecondary: '#9E9E9E',
+    border:        '#2C2C2C',
+    description:   '#CCCCCC',
+  },
 };
 
-const ServiceRequestDetailCard = ({ complaint }) => {
-  const {nightMode} = usePermissions();
+// ─── Status configuration ─────────────────────────────────────────────────────
+const REQUEST_STATUS = {
+  RESOLVED: {
+    light: { bg: '#D4EDDA', color: COLORS.success },
+    dark:  { bg: '#1A3D2E', color: COLORS.success },
+    label: 'Resolved',
+    icon:  'checkmark-circle',
+  },
+  PENDING: {
+    light: { bg: '#FFF3CD', color: COLORS.warning },
+    dark:  { bg: '#3D3A1A', color: COLORS.warning },
+    label: 'Pending',
+    icon:  'time-outline',
+  },
+  IN_PROGRESS: {
+    light: { bg: '#CCE7FF', color: COLORS.primary },
+    dark:  { bg: '#1A2D3D', color: COLORS.primary },
+    label: 'In Progress',
+    icon:  'sync',
+  },
+  UNKNOWN: {
+    light: { bg: '#E9ECEF', color: COLORS.light.textSecondary },
+    dark:  { bg: '#2A2A2A', color: COLORS.dark.textSecondary },
+    label: 'Unknown',
+    icon:  'help-circle-outline',
+  },
+};
 
-  // Dynamic theme based on night mode
-  const currentTheme = {
-    cardBackground: nightMode ? THEME_COLORS.darkCardBackground : THEME_COLORS.cardBackground,
-    borderColor: nightMode ? THEME_COLORS.darkBorderColor : THEME_COLORS.borderColor,
-    textColor: nightMode ? THEME_COLORS.darkTextColor : THEME_COLORS.darkText,
-    inactiveTextColor: nightMode ? THEME_COLORS.darkInactiveText : THEME_COLORS.inactiveText,
-    lightGrayBackground: nightMode ? THEME_COLORS.darkLightGray : THEME_COLORS.lightGray,
-    descriptionTextColor: nightMode ? '#cccccc' : '#495057',
+// ─── Category icon configuration ──────────────────────────────────────────────
+const CATEGORY_ICONS = {
+  AC:          { name: 'snowflake',        library: 'FontAwesome5', color: COLORS.primary },
+  ELECTRICAL:  { name: 'flash',            library: 'Ionicons',     color: '#FF8B00'       },
+  PLUMBING:    { name: 'water',            library: 'Ionicons',     color: COLORS.info     },
+  LIGHTING:    { name: 'bulb-outline',     library: 'Ionicons',     color: COLORS.warning  },
+  MAINTENANCE: { name: 'construct',        library: 'Ionicons',     color: COLORS.success  },
+  DEFAULT:     { name: 'build',            library: 'Ionicons',     color: '#6C757D'       },
+};
+
+// ─── Helpers ──────────────────────────────────────────────────────────────────
+const getStatusConfig = (status, nightMode) => {
+  const s = status?.toLowerCase() || '';
+
+  let key = 'UNKNOWN';
+  if (['resolved', 'closed', 'completed'].includes(s)) key = 'RESOLVED';
+  else if (['open', 'pending'].includes(s))             key = 'PENDING';
+  else if (s === 'in progress')                         key = 'IN_PROGRESS';
+
+  const config     = REQUEST_STATUS[key];
+  const themeStyle = nightMode ? config.dark : config.light;
+
+  return {
+    ...config,
+    bg:    themeStyle.bg,
+    color: themeStyle.color,
+    // For UNKNOWN, use the original status string as the label
+    label: key === 'UNKNOWN' && status ? status : config.label,
   };
+};
 
-  // Status configuration with icons
-  const getStatusConfig = (status) => {
-    switch (status?.toLowerCase()) {
-      case 'resolved':
-      case 'closed':
-      case 'completed':
-        return {
-          color: THEME_COLORS.successColor,
-          text: 'Resolved',
-          bgColor: nightMode ? '#1a3d2e' : '#d4edda',
-          icon: 'checkmark-circle'
-        };
-      case 'open':
-      case 'pending':
-        return {
-          color: '#ffc107',
-          text: 'Pending',
-          bgColor: nightMode ? '#3d3a1a' : '#fff3cd',
-          icon: 'time-outline'
-        };
-      case 'in progress':
-        return {
-          color: THEME_COLORS.primaryAccent,
-          text: 'In Progress',
-          bgColor: nightMode ? '#1a2d3d' : '#cce7ff',
-          icon: 'sync'
-        };
-      default:
-        return {
-          color: currentTheme.inactiveTextColor,
-          text: status || 'Unknown',
-          bgColor: nightMode ? '#2a2a2a' : '#e9ecef',
-          icon: 'help-circle-outline'
-        };
-    }
-  };
+const getCategoryIcon = (category, theme) => {
+  const c = category?.toLowerCase() || '';
+  if (c.includes('ac') || c.includes('air'))              return CATEGORY_ICONS.AC;
+  if (c.includes('electrical') || c.includes('wiring'))   return CATEGORY_ICONS.ELECTRICAL;
+  if (c.includes('plumbing') || c.includes('water'))      return CATEGORY_ICONS.PLUMBING;
+  if (c.includes('light'))                                 return CATEGORY_ICONS.LIGHTING;
+  if (c.includes('maintenance'))                           return CATEGORY_ICONS.MAINTENANCE;
+  return { ...CATEGORY_ICONS.DEFAULT, color: theme.textSecondary };
+};
 
-  // Get category icon based on complaint type
-  const getCategoryIcon = (category) => {
-    const categoryLower = category?.toLowerCase() || '';
-    if (categoryLower.includes('ac') || categoryLower.includes('air')) {
-      return { name: 'snowflake', library: 'FontAwesome5', color: THEME_COLORS.primaryAccent };
-    } else if (categoryLower.includes('electrical') || categoryLower.includes('wiring')) {
-      return { name: 'flash', library: 'Ionicons', color: '#FF8B00' };
-    } else if (categoryLower.includes('plumbing') || categoryLower.includes('water')) {
-      return { name: 'water', library: 'Ionicons', color: '#0052CC' };
-    } else if (categoryLower.includes('light')) {
-      return { name: 'lightbulb-outline', library: 'Ionicons', color: '#FFC107' };
-    } else if (categoryLower.includes('maintenance')) {
-      return { name: 'construct', library: 'Ionicons', color: '#28a745' };
-    } else {
-      return { name: 'build', library: 'Ionicons', color: currentTheme.inactiveTextColor };
-    }
-  };
+const formatDate = (dateString) => {
+  try {
+    return new Date(dateString).toLocaleDateString('en-US', {
+      year: 'numeric', month: 'short', day: 'numeric',
+    });
+  } catch {
+    return dateString || '—';
+  }
+};
 
-  const statusConfig = getStatusConfig(complaint.status);
-  const categoryIcon = getCategoryIcon(complaint.sub_category);
 
-  // Format dates
-  const formatDate = (dateString) => {
-    const date = new Date(dateString);
-    const options = { 
-      year: 'numeric', 
-      month: 'short', 
-      day: 'numeric'
-    };
-    return date.toLocaleDateString('en-US', options);
-  };
+// ─── Icon renderer ────────────────────────────────────────────────────────────
+const AppIcon = ({ name, library, color, size = 16 }) => {
+  switch (library) {
+    case 'FontAwesome5':
+      return <FontAwesome5 name={name} size={size} color={color} />;
+    case 'MaterialIcons':
+      return <MaterialIcons name={name} size={size} color={color} />;
+    case 'Ionicons':
+    default:
+      return <Ionicons name={name} size={size} color={color} />;
+  }
+};
 
-  const formatDateWithTime = (dateString) => {
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffTime = Math.abs(now - date);
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24));
-    
-    return `${diffDays} Days`;
-  };
+// ─── Component ────────────────────────────────────────────────────────────────
+const ServiceRequestDetailCard = ({ complaint, onPress  }) => {
+  const { nightMode } = usePermissions();
+  const theme        = nightMode ? COLORS.dark : COLORS.light;
 
-  // Render icon based on library
-  const renderIcon = (iconConfig, size = 16) => {
-    const { name, library, color } = iconConfig;
-    switch (library) {
-      case 'FontAwesome5':
-        return <FontAwesome5 name={name} size={size} color={color} />;
-      case 'Ionicons':
-        return <Ionicons name={name} size={size} color={color} />;
-      case 'MaterialIcons':
-        return <MaterialIcons name={name} size={size} color={color} />;
-      case 'AntDesign':
-        return <AntDesign name={name} size={size} color={color} />;
-      case 'Feather':
-        return <Feather name={name} size={size} color={color} />;
-      default:
-        return <Ionicons name={name} size={size} color={color} />;
-    }
-  };
+  const statusConfig  = getStatusConfig(complaint?.status, nightMode);
+  const categoryIcon  = getCategoryIcon(complaint?.sub_category, theme);
+  const requestNumber = `#${complaint?.com_no ?? complaint?.id ?? '—'}`;
 
   return (
-    <View style={[styles.container, { 
-      backgroundColor: currentTheme.cardBackground,
-      borderColor: currentTheme.borderColor 
-    }]}>
-      {/* Top Row: ID and Status */}
-      <View style={styles.topRow}>
-        <View style={styles.idSection}>
-          <MaterialIcons name="receipt-long" size={16} color={currentTheme.inactiveTextColor} />
-          <Text style={[styles.idValue, { color: currentTheme.textColor }]}>
-            #{complaint.com_no || complaint.id}
+   <TouchableOpacity
+  activeOpacity={0.8}
+  onPress={onPress}
+  style={[styles.card, { backgroundColor: theme.surface,}]}
+>
+
+      {/* ── Row 1: Request ID  +  Status badge ── */}
+      <View style={styles.headerRow}>
+        <Text style={[styles.idText, { color: COLORS.primary }]} numberOfLines={1}>
+          {requestNumber}
+        </Text>
+
+        <View style={[styles.statusBadge, { backgroundColor: statusConfig.bg }]}>
+          <Ionicons
+            name={statusConfig.icon}
+            size={13}
+            color={statusConfig.color}
+            style={styles.statusIcon}
+          />
+          <Text style={[styles.statusLabel, { color: statusConfig.color }]}>
+            {statusConfig.label}
           </Text>
         </View>
-        <View style={[styles.statusBadge, { backgroundColor: statusConfig.bgColor }]}>
-          <Ionicons name={statusConfig.icon} size={12} color={statusConfig.color} />
-          <Text style={[styles.statusText, { color: statusConfig.color }]}>
-            {statusConfig.text}
+      </View>
+
+      {/* ── Row 2: Category avatar  +  title / description ── */}
+      <View style={styles.bodyRow}>
+        {/* Avatar circle with category icon */}
+        <View style={[styles.avatar, { backgroundColor: `${categoryIcon.color}18` }]}>
+          <AppIcon
+            name={categoryIcon.name}
+            library={categoryIcon.library}
+            color={categoryIcon.color}
+            size={22}
+          />
+        </View>
+
+        {/* Text block */}
+        <View style={styles.textBlock}>
+          <Text style={[styles.categoryText, { color: categoryIcon.color }]} numberOfLines={1}>
+            {complaint?.sub_category || 'Service Request'}
+          </Text>
+          <Text style={[styles.descriptionText, { color: theme.description }]} numberOfLines={2}>
+            {complaint?.description || 'No description provided.'}
           </Text>
         </View>
       </View>
 
-      {/* Category Title Section */}
-      <View style={styles.titleSection}>
-        <View style={[styles.categoryIconContainer, { 
-          backgroundColor: nightMode ? `${THEME_COLORS.primaryAccent}25` : `${THEME_COLORS.primaryAccent}15`
-        }]}>
-          {renderIcon(categoryIcon, 18)}
-        </View>
-        <Text style={[styles.serviceTitle, { color: currentTheme.textColor }]}>
-          {complaint.sub_category || 'AC Repairing Services'}
-        </Text>
-      </View>
+      {/* ── Divider ── */}
+      <View style={[styles.divider, { backgroundColor: theme.border }]} />
 
-      {/* Description with Icon */}
-      <View style={styles.descriptionSection}>
-        <Text style={[styles.description, { color: currentTheme.descriptionTextColor }]}>
-          {complaint.description || 'In publishing and graphic design, Lorem Ipsum is a placeholder text commonly used to demonstrate the visual form of a'}
-        </Text>
-      </View>
-
-      {/* Date Info with Icons */}
-      <View style={[styles.dateInfo, { backgroundColor: currentTheme.lightGrayBackground }]}>
+      {/* ── Row 3: Created date  +  Updated date ── */}
+      <View style={styles.footerRow}>
+        {/* Created */}
         <View style={styles.dateItem}>
-          <View style={styles.dateIconLabel}>
-            <MaterialIcons name="schedule" size={12} color={currentTheme.inactiveTextColor} />
-            <Text style={[styles.dateLabel, { color: currentTheme.inactiveTextColor }]}>
-              Created:
+          <View style={styles.dateTexts}>
+            <Text style={[styles.dateLabel, { color: theme.textSecondary }]}>Created</Text>
+            <Text style={[styles.dateValue, { color: theme.text }]}>
+              {formatDate(complaint?.created_at)}
             </Text>
           </View>
-          <Text style={[styles.dateValue, { color: currentTheme.textColor }]}>
-            {formatDate(complaint.created_at)} ({formatDateWithTime(complaint.created_at)})
-          </Text>
         </View>
+
+        {/* Separator */}
+        <View style={[styles.verticalDivider, { backgroundColor: theme.border }]} />
+
+        {/* Updated */}
         <View style={styles.dateItem}>
-          <View style={styles.dateIconLabel}>
-            <MaterialIcons name="update" size={12} color={currentTheme.inactiveTextColor} />
-            <Text style={[styles.dateLabel, { color: currentTheme.inactiveTextColor }]}>
-              Last Update:
+          <View style={styles.dateTexts}>
+            <Text style={[styles.dateLabel, { color: theme.textSecondary }]}>Updated</Text>
+            <Text style={[styles.dateValue, { color: theme.text }]}>
+              {formatDate(complaint?.updated_at)}
             </Text>
           </View>
-          <Text style={[styles.dateValue, { color: currentTheme.textColor }]}>
-            {formatDate(complaint.updated_at)}
-          </Text>
         </View>
       </View>
-    </View>
+
+</TouchableOpacity>
   );
 };
 
+// ─── Styles ───────────────────────────────────────────────────────────────────
 const styles = StyleSheet.create({
-  container: {
-    borderRadius: 8,
-    padding: 10,
-    marginVertical: 4,
-    width: 350,
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 1,
-    },
-    shadowOpacity: 0.08,
-    shadowRadius: 4,
-    elevation: 2,
+  card: {
+    borderRadius: 16,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginVertical: 2,
+    marginHorizontal: 16,
     borderWidth: 1,
+     borderColor: 'rgba(3, 65, 109, 0.09)',
+    overflow: 'hidden', // 👈 important
+
+ 
   },
-  topRow: {
+
+  // ── Header row ──
+  headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     marginBottom: 12,
   },
-  idSection: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  idValue: {
-    fontSize: 14,
-    fontWeight: '600',
-    marginLeft: 6,
+  idText: {
+    fontSize: 15,
+    fontWeight: '700',
+    flexShrink: 1,
+    marginRight: 8,
   },
   statusBadge: {
     flexDirection: 'row',
     alignItems: 'center',
     paddingHorizontal: 10,
     paddingVertical: 4,
-    borderRadius: 12,
+    borderRadius: 20,
   },
-  statusText: {
+  statusIcon: {
+    marginRight: 4,
+  },
+  statusLabel: {
     fontSize: 12,
     fontWeight: '600',
-    marginLeft: 4,
   },
-  titleSection: {
+
+  // ── Body row ──
+  bodyRow: {
     flexDirection: 'row',
-    alignItems: 'center',
+    alignItems: 'flex-start',
     marginBottom: 12,
   },
-  categoryIconContainer: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
+  avatar: {
+    width: 48,
+    height: 48,
+    borderRadius: 12,
     alignItems: 'center',
     justifyContent: 'center',
-    marginRight: 8,
+    flexShrink: 0,
   },
-  serviceTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
+  textBlock: {
     flex: 1,
+    marginLeft: 12,
   },
-  descriptionSection: {
-    marginBottom: 12,
+  categoryText: {
+    fontSize: 14,
+    fontWeight: '700',
+    marginBottom: 4,
   },
-  description: {
-    fontSize: 12,
-    lineHeight: 16,
-    marginLeft: 18,
+  descriptionText: {
+    fontSize: 13,
+    lineHeight: 19,
   },
-  dateInfo: {
-    borderRadius: 6,
-    padding: 8,
-    marginBottom: 8,
+
+  // ── Divider ──
+ 
+
+  // ── Footer row ──
+  footerRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
   },
   dateItem: {
+    flex: 1,
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 2,
+    alignItems: 'flex-start',
+    gap: 6,
   },
-  dateIconLabel: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  dateTexts: {
+    flex: 1,
   },
   dateLabel: {
-    fontSize: 10,
+    fontSize: 11,
     fontWeight: '500',
-    marginLeft: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginBottom: 2,
   },
   dateValue: {
-    fontSize: 10,
+    fontSize: 12,
     fontWeight: '600',
+    marginBottom: 1,
+  },
+  timeAgo: {
+    fontSize: 11,
+  },
+  verticalDivider: {
+    width: 1,
+    height: '100%',
+    minHeight: 36,
+    marginHorizontal: 12,
   },
 });
 

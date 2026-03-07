@@ -1,254 +1,461 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState } from 'react';
 import {
   View,
   Text,
   TouchableOpacity,
   StyleSheet,
   Dimensions,
-  Animated,
+  Modal,
+  TextInput,
+  Linking,
+  ActivityIndicator,
+  Alert,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
-import { LinearGradient } from 'expo-linear-gradient';
 import { usePermissions } from '../../Utils/ConetextApi';
+import { useNavigation } from '@react-navigation/native';
+import { otherServices } from '../../services/otherServices';
+import BRAND from '../config'
 
 const { width: screenWidth } = Dimensions.get('window');
 
 const ServicesSection = () => {
-  const fadeAnims = useRef([]).current;
-  const [selectedService, setSelectedService] = useState(null);
-  const {nightMode} = usePermissions()
+  const { nightMode } = usePermissions();
+  const navigation = useNavigation();
 
-  const services = [
-    { id: '1', title: 'Cleaning', icon: 'sparkles-outline' },
-    { id: '2', title: 'Approval', icon: 'checkmark-circle-outline' },
-    { id: '3', title: 'Help Desk', icon: 'help-circle-outline' },
-    { id: '4', title: 'Amenities', icon: 'fitness-outline' },
-    { id: '5', title: 'Maintenance', icon: 'construct-outline' },
-    { id: '6', title: 'Security', icon: 'shield-checkmark-outline' },
-    { id: '7', title: 'Parking', icon: 'car-outline' },
-    { id: '8', title: 'Complaints', icon: 'alert-circle-outline' },
-    { id: '9', title: 'Events', icon: 'calendar-outline' },
-    { id: '10', title: 'Vendors', icon: 'briefcase-outline' },
-    { id: '11', title: 'Bills', icon: 'document-text-outline' },
-    { id: '12', title: 'Contacts', icon: 'call-outline' },
+  const [panicVisible, setPanicVisible] = useState(false);
+  const [successVisible, setSuccessVisible] = useState(false);
+  const [selectedReason, setSelectedReason] = useState(null);
+  const [note, setNote] = useState('');
+  const [contacts, setContacts] = useState([]);
+  const [loadingContacts, setLoadingContacts] = useState(false);
+  const [sending, setSending] = useState(false);
+
+  const allServices = [
+    { id: '1', title: 'Accounts', icon: 'card', route: 'Accounts' },
+    { id: '2', title: 'Staff', icon: 'checkmark-circle-outline', route: 'StaffScreen' },
+    { id: '3', title: 'Visitors', icon: 'people-outline', route: 'Visitors' },
+    { id: '4', title: 'SOS', icon: 'alert-circle', isPanic: true },
+    { id: '5', title: "Add member", icon: "person-add-outline", route: "AddMember" },
+    { id: '6', title: 'Contact Us', icon: 'mail-outline', route: 'ContactUsScreen' },
+    { id: '7', title: 'Setting', icon: 'settings-outline', route: 'Settings' },
+    { id: '8', title: "Bookings", icon: "bookmark-outline", route: "MyBookings" },
+    { id: '9', title: "Bills", icon: "receipt-outline", route: "bills" },
+    { id: '10', title: "Add vehicle", icon: "car-outline", route: "AddVehicleScreen" },
+    { id: '11', title: "Ameneties", icon: "bookmarks-outline", route: "AmenitiesListScreen" },
+    { id: '12', title: 'More', icon: 'ellipsis-horizontal-outline', route: 'AllServicesScreen' },
+
+
   ];
 
-  // Theme colors
+  const panicReasons = [
+    { label: 'Fire', icon: 'flame' },
+    { label: 'Theft', icon: 'alert-circle' },
+    { label: 'Lift', icon: 'warning' },
+    { label: 'Emergency', icon: 'medical' },
+  ];
+
   const theme = {
-    light: {
-      background: '#FFFFFF',
-      titleColor: '#111827',
-      titleIconColor: '#000000',
-      cardGradient: {
-        selected: ['#E0F2FE', '#B9E0FF'],
-        unselected: ['#F7FBFF', '#FFFFFF'],
-      },
-      iconGradient: {
-        selected: ['#074B7C', '#053A62'],
-        unselected: ['#F0F9FF', '#E0F2FE'],
-      },
-      iconColor: {
-        selected: '#FFFFFF',
-        unselected: '#074B7C',
-      },
-      textColor: {
-        selected: '#074B7C',
-        unselected: '#374151',
-      },
-    },
-    dark: {
-      background: '#070707ff',
-      titleColor: '#F9FAFB',
-      titleIconColor: '#F9FAFB',
-      cardGradient: {
-        selected: ['#2985beff', '#58a7e9ff'],
-        unselected: ['#1e242dff', '#2f343cff'],
-      },
-      iconGradient: {
-        selected: ['#60bcfaff', '#3b9cf6ff'],
-        unselected: ['#6B7280', '#9CA3AF'],
-      },
-      iconColor: {
-        selected: '#FFFFFF',
-        unselected: '#FFFFFF',
-      },
-      textColor: {
-        selected: '#D1D5DB',
-        unselected: '#D1D5DB',
-      },
-    },
+    iconBgUnselected: nightMode ? '#1F2937' : '#F3F4F6',
+    iconColorUnselected: nightMode ? '#D1D5DB' : '#4B5563',
+    textColor: nightMode ? '#D1D5DB' : '#374151',
   };
 
-  const currentTheme = nightMode ? theme.dark : theme.light;
+  const handleServicePress = async (service) => {
+    if (service.isPanic) {
+      setPanicVisible(true);
+      fetchContacts();
+      return;
+    }
 
-  useEffect(() => {
-    fadeAnims.length = 0; // Clear the array
-    services.forEach(() => {
-      fadeAnims.push(new Animated.Value(0));
-    });
+    if (service.route) {
+      navigation.navigate(service.route);
+    }
+  };
 
-    const animations = services.map((_, index) =>
-      Animated.timing(fadeAnims[index], {
-        toValue: 1,
-        duration: 400,
-        delay: index * 50,
-        useNativeDriver: true,
-      })
-    );
+  const fetchContacts = async () => {
+    try {
+      setLoadingContacts(true);
+      const res = await otherServices.getPanicContacts();
 
-    Animated.stagger(50, animations).start();
-  }, []);
+      if (res?.status === "success") {
+        const phoneData = res.data?.phone_nos;
 
-  const renderServiceItem = (service, index) => {
-    const fadeAnim = fadeAnims[index] || new Animated.Value(1);
-    const isSelected = selectedService === service.id;
+        if (!phoneData) {
+          setContacts([]);
+        }
+        else if (Array.isArray(phoneData)) {
+          setContacts(phoneData);
+        }
+        else {
+          // if single number comes as string
+          setContacts([phoneData]);
+        }
+      }
+    } catch (error) {
+      console.log("Panic Contact Fetch Error:", error);
+      setContacts([]);
+    } finally {
+      setLoadingContacts(false);
+    }
+  };
 
-    // Define gradient colors based on selection state and theme
-    const cardGradient = isSelected
-      ? currentTheme.cardGradient.selected
-      : currentTheme.cardGradient.unselected;
+  const callNumber = (number) => {
+    Linking.openURL(`tel:${number}`);
+  };
 
-    const iconGradient = isSelected
-      ? currentTheme.iconGradient.selected
-      : currentTheme.iconGradient.unselected;
+  const handleSendAlert = async () => {
+    if (!selectedReason) return;
 
-    const iconColor = isSelected
-      ? currentTheme.iconColor.selected
-      : currentTheme.iconColor.unselected;
+    try {
+      setSending(true);
 
-    const textColor = isSelected
-      ? currentTheme.textColor.selected
-      : currentTheme.textColor.unselected;
+      const res = await otherServices.sendPanicAlert(
+        selectedReason.toUpperCase()
+      );
 
-    return (
-      <Animated.View
-        key={service.id}
-        style={[styles.serviceItem, { opacity: fadeAnim }]}
-      >
-        <TouchableOpacity
-          activeOpacity={0.8}
-          onPress={() => setSelectedService(isSelected ? null : service.id)}
-        >
-          <LinearGradient
-            colors={cardGradient}
-            style={styles.serviceCard}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-          >
-            <LinearGradient
-              colors={iconGradient}
-              style={styles.iconContainer}
-              start={{ x: 0, y: 0 }}
-              end={{ x: 1, y: 1 }}
-            >
-              <Ionicons
-                name={service.icon}
-                size={24}
-                color={iconColor}
-              />
-            </LinearGradient>
-            <Text style={[styles.serviceTitle, { color: textColor }]}>
-              {service.title}
-            </Text>
-          </LinearGradient>
-        </TouchableOpacity>
-      </Animated.View>
-    );
+      if (res?.status === "success") {
+        setPanicVisible(false);
+        setSuccessVisible(true);
+
+        setTimeout(() => {
+          setSuccessVisible(false);
+        }, 2500);
+
+        setSelectedReason(null);
+        setNote('');
+      } else {
+        Alert.alert("Error", "Failed to send alert");
+      }
+    } catch (error) {
+      Alert.alert("Error", "Something went wrong");
+    } finally {
+      setSending(false);
+    }
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: currentTheme.background }]}>
-      <View style={styles.header}>
-        <View style={styles.inline}>
-          <Ionicons name="construct" size={24} color={currentTheme.titleIconColor} />
-          <Text style={[styles.title, { color: currentTheme.titleColor }]}>
-            Service
-          </Text>
-        </View>
-        
-    
+    <View style={styles.container}>
+      <View style={styles.sectionHeader}>
+        <Ionicons
+          name="construct"
+          size={20}
+          color={nightMode ? "#D1D5DB" : "#374151"}
+          style={{ marginRight: 8 }}
+        />
+        <Text style={[styles.sectionTitle, { color: theme.textColor }]}>
+          Services
+        </Text>
       </View>
-      
+
+      {/* Services Grid */}
       <View style={styles.servicesGrid}>
-        {services.map((service, index) => renderServiceItem(service, index))}
+        {allServices.map((service) => (
+          <TouchableOpacity
+            key={service.id}
+            style={styles.serviceItem}
+            activeOpacity={0.7}
+            onPress={() => handleServicePress(service)}
+          >
+            <View
+              style={[
+                styles.iconContainer,
+                {
+                  backgroundColor:
+                    service.isPanic
+                      ? '#FEE2E2'
+                      : BRAND.COLORS.iconbg,
+                },
+              ]}
+            >
+              <Ionicons
+                name={service.icon}
+                size={22}
+                color={
+                  service.isPanic
+                    ? '#EF4444'
+                    : theme.iconColorUnselected
+                }
+              />
+            </View>
+
+            <Text style={[styles.serviceTitle, { color: theme.textColor }]}>
+              {service.title}
+            </Text>
+          </TouchableOpacity>
+        ))}
       </View>
+
+      {/* 🔴 PANIC MODAL */}
+      <Modal visible={panicVisible} transparent animationType="fade" statusBarTranslucent>
+        <View style={styles.modalOverlay}>
+          <View style={styles.modalContainer}>
+
+            <View style={styles.modalHeader}>
+              <Text style={styles.modalTitle}>Panic Alert</Text>
+              <TouchableOpacity
+                onPress={() => {
+                  setPanicVisible(false);
+                  setSelectedReason(null);
+                  setNote('');
+                }}
+              >
+                <Ionicons name="close" size={22} color="#fff" />
+              </TouchableOpacity>
+            </View>
+
+            <Text style={styles.modalDesc}>
+              This feature sends PANIC ALERT to security.
+
+            </Text>
+
+            <View style={styles.reasonGrid}>
+              {panicReasons.map((reason) => (
+                <TouchableOpacity
+                  key={reason.label}
+                  style={[
+                    styles.reasonButton,
+                    selectedReason === reason.label && styles.reasonSelected,
+                  ]}
+                  onPress={() => setSelectedReason(reason.label)}
+                >
+                  <Ionicons
+                    name={reason.icon}
+                    size={22}
+                    color={selectedReason === reason.label ? "#EF4444" : "#555"}
+                  />
+                  <Text style={styles.reasonText}>
+                    {reason.label}
+                  </Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            {/* SEND BUTTON BELOW OPTIONS */}
+            <TouchableOpacity
+              style={[
+                styles.submitBtn,
+                (!selectedReason || sending) && { opacity: 0.5 },
+              ]}
+              disabled={!selectedReason || sending}
+              onPress={handleSendAlert}
+            >
+              {sending ? (
+                <ActivityIndicator color="#fff" />
+              ) : (
+                <Text style={styles.submitBtnText}>
+                  Send Alert
+                </Text>
+              )}
+            </TouchableOpacity>
+
+            <Text style={styles.contactText}>
+              Emergency Contact Numbers
+            </Text>
+
+            {loadingContacts ? (
+              <ActivityIndicator size="small" color="#EF4444" />
+            ) : (
+              contacts.map((number, index) => (
+                <TouchableOpacity
+                  key={`${number}-${index}`}
+                  style={styles.contactBtn}
+                  onPress={() => callNumber(number)}
+                >
+                  <Ionicons name="call" size={18} color="#fff" />
+                  <Text style={styles.contactBtnText}>{number}</Text>
+                </TouchableOpacity>
+              ))
+            )}
+
+          </View>
+        </View>
+      </Modal>
+
+      {/* 🟢 SUCCESS MODAL */}
+      <Modal visible={successVisible} transparent animationType="fade" statusBarTranslucent>
+        <View style={styles.successOverlay}>
+          <View style={styles.successContainer}>
+            <Ionicons name="checkmark-circle" size={60} color="#22C55E" />
+            <Text style={styles.successTitle}>
+              Help is on the way
+            </Text>
+            <Text style={styles.successSubtitle}>
+              Please stay calm. Security has been notified.
+            </Text>
+          </View>
+        </View>
+      </Modal>
+
     </View>
   );
 };
 
+export default ServicesSection;
+
 const styles = StyleSheet.create({
   container: {
-    paddingHorizontal: 16,
-    paddingVertical: 24,
+    marginHorizontal: 20,
+    marginTop: 10,
   },
-  header: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingVertical: 10,
-    marginBottom: 8,
-  },
-  inline: {
-    display: 'flex',
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-start',
-  },
-  title: {
-    fontSize: 16,
-    fontWeight: '700',
-    marginLeft: 8,
-  },
-  themeToggle: {
-    borderRadius: 20,
-    overflow: 'hidden',
-  },
-  toggleButton: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    justifyContent: 'center',
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: {
-      width: 0,
-      height: 2,
-    },
-    shadowOpacity: 0.1,
-    shadowRadius: 3.84,
-    elevation: 5,
-  },
+
   servicesGrid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    justifyContent: 'space-between',
   },
+
   serviceItem: {
-    width: (screenWidth - 48) / 4,
+    width: '25%',
+    alignItems: 'center',
+    marginBottom: 20,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
     marginBottom: 16,
   },
-  serviceCard: {
-    borderRadius: 12,
-    padding: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    minHeight: 80,
 
+  sectionTitle: {
+    fontSize: 16,
+    fontWeight: '700',
   },
   iconContainer: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
+    width: 48,
+    height: 48,
+    borderRadius: 24,
     justifyContent: 'center',
     alignItems: 'center',
     marginBottom: 8,
   },
+
   serviceTitle: {
-    fontSize: 10,
-    fontWeight: '600',
+    fontSize: 11,
+    fontWeight: '500',
+  },
+
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.79)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  modalContainer: {
+    width: screenWidth - 40,
+    backgroundColor: '#fff',
+    borderRadius: 16,
+    overflow: 'hidden',
+    paddingBottom: 16,
+  },
+
+  modalHeader: {
+    backgroundColor: '#EF4444',
+    padding: 16,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+
+  modalTitle: {
+    color: '#fff',
+    fontSize: 18,
+    fontWeight: '700',
+  },
+
+  modalDesc: {
+    padding: 16,
     textAlign: 'center',
-    lineHeight: 12,
+  },
+
+  reasonGrid: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    paddingHorizontal: 16,
+  },
+
+  reasonButton: {
+    width: '48%',
+    margin: '1%',
+    padding: 12,
+    backgroundColor: '#F3F4F6',
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+
+  reasonSelected: {
+    borderWidth: 1,
+    borderColor: '#EF4444',
+  },
+
+  reasonText: {
+    marginTop: 6,
+    fontWeight: '600',
+  },
+
+  submitBtn: {
+    marginHorizontal: 16,
+    marginTop: 12,
+    backgroundColor: '#EF4444',
+    padding: 14,
+    borderRadius: 8,
+    alignItems: 'center',
+  },
+
+  submitBtnText: {
+    color: '#fff',
+    fontWeight: '700',
+  },
+
+  contactText: {
+    textAlign: 'center',
+    fontWeight: '700',
+    marginTop: 12,
+  },
+
+  contactBtn: {
+    marginHorizontal: 16,
+    marginVertical: 6,
+    backgroundColor: '#dd8585',
+    padding: 12,
+    borderRadius: 8,
+    flexDirection: 'row',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  contactBtnText: {
+    color: '#fff',
+    fontWeight: '700',
+    marginLeft: 8,
+  },
+
+  /* SUCCESS */
+  successOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.79)',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+
+  successContainer: {
+    width: screenWidth - 60,
+    backgroundColor: '#ffffff',
+    borderRadius: 20,
+    padding: 30,
+    alignItems: 'center',
+  },
+
+  successTitle: {
+    fontSize: 20,
+    fontWeight: '700',
+    color: '#16A34A',
+    marginTop: 12,
+  },
+
+  successSubtitle: {
+    fontSize: 14,
+    textAlign: 'center',
+    color: '#4B5563',
+    marginTop: 6,
   },
 });
-
-export default ServicesSection;
